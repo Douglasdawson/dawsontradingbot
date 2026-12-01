@@ -1,0 +1,95 @@
+import datetime
+import gzip
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tests"))
+
+import runner as R                      # noqa: E402
+from _load import FIX, load             # noqa: E402
+
+TM = load("trader-timemachine", "timemachine")
+CFG = os.path.join(HERE, "config.json")
+SLOW = os.path.join(FIX, "trader-timemachine", "TSLA-60d5m.json.gz")
+
+
+def sessions():
+    with gzip.open(SLOW, "rt", encoding="utf-8") as fh:
+        text = fh.read()
+    _, bars, _ = TM.parse_bars(TM.chart_result(text, "TSLA"), datetime.datetime(2099, 1, 1))
+    full, _ = TM.full_sessions(TM.split_sessions(bars), "2026-10-19")
+    return full
+
+
+class Forward(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.off = os.path.join(self.tmp, "off")
+        os.makedirs(self.off)
+        for name in ("TSLA-60d5m.json.gz", "TSLA.json.gz"):      # entry and time machine name it differently
+            shutil.copy(SLOW, os.path.join(self.off, name))
+        self.syms = os.path.join(self.tmp, "syms.txt")
+        with open(self.syms, "w") as fh:
+            fh.write("TSLA\n")
+        self.home = os.path.join(self.tmp, "home")
+
+    def tick(self, now):
+        return R.tick(datetime.datetime.strptime(now, "%Y-%m-%d %H:%M"), R.read_symbols(self.syms), CFG,
+                      self.home, self.off, log=lambda *_: None)
+
+    def test_trigger_writes_the_plan_and_the_prediction(self):
+        row = self.tick("2026-10-19 10:16")[("2026-10-19", "TSLA")]
+        self.assertEqual((row["status"], row["verdict"]), ("open", "PASS"))
+        self.assertEqual((row["entry"], row["stop"], row["target"], row["shares"]), (364.18, 358.32, 375.9, 8))
+        self.assertAlmostEqual(row["tm"]["p_target"] + row["tm"]["p_stop"] + row["tm"]["p_neither"], 1, places=2)
+        self.assertEqual(row["until"], "15:55")
+
+    def test_a_second_pass_changes_nothing(self):
+        first = self.tick("2026-10-19 10:16")[("2026-10-19", "TSLA")]
+        self.assertEqual(self.tick("2026-10-19 10:20")[("2026-10-19", "TSLA")], first)
+
+    def test_no_entry_before_the_range_is_set(self):
+        self.assertEqual(self.tick("2026-10-19 09:40"), {})
+
+    def test_closed_market_does_nothing(self):
+        self.assertEqual(self.tick("2026-10-18 11:00"), {})          # a Sunday
+
+    def test_day_without_a_breakout_is_a_no_trade_after_the_cutoff(self):
+        rule = {"setup": "orb", "or_minutes": 15, "stop_rule": "or_mid", "target_r": 2.0}
+        hit = {t["date"] for t in TM.history_replay(sessions(), rule, 76)["trades"]}
+        day = next(d for d, _ in sessions() if d not in hit and datetime.date.fromisoformat(d).weekday() < 5)
+        row = self.tick(day + " 15:40")[(day, "TSLA")]
+        self.assertEqual(row["status"], "no_trade")
+
+    def test_settle_agrees_with_history_replay_on_every_past_trade(self):
+        rule = {"setup": "orb", "or_minutes": 15, "stop_rule": "or_mid", "target_r": 2.0}
+        full = sessions()
+        trades = TM.history_replay(full, rule, 76)["trades"]
+        self.assertGreater(len(trades), 10)
+        by_date = dict(full)
+        for t in trades:
+            mins = datetime.datetime.strptime(t["time"], "%I:%M %p")
+            bar = (mins.hour * 60 + mins.minute - 570) // 5 - 1
+            row = {"entry": t["entry"], "stop": t["stop"], "target": t["target"], "entry_bar": bar,
+                   "last_slot": 76, "shares": 10}
+            out = R.settle(row, dict(enumerate(by_date[t["date"]])))
+            self.assertEqual((out["outcome"], out["R"]), (t["outcome"], t["R"]), t)
+
+    def test_settle_waits_for_the_last_bar(self):
+        row = {"entry": 100.0, "stop": 99.0, "target": 102.0, "entry_bar": 10, "last_slot": 76, "shares": 1}
+        bars = {11: {"h": 100.5, "l": 99.5, "c": 100.2}, 12: {"h": 100.6, "l": 99.6, "c": 100.4}}
+        self.assertIsNone(R.settle(row, bars))
+
+    def test_early_close_ends_the_replay_at_the_bell(self):
+        self.assertEqual(R.until_for(datetime.date(2026, 11, 27), "15:55"), ("13:00", 41))
+        self.assertEqual(R.until_for(datetime.date(2026, 10, 19), "15:55"), ("15:55", 76))
+
+
+if __name__ == "__main__":
+    unittest.main()

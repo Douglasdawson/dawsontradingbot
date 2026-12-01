@@ -1,0 +1,2 @@
+# the forward-test watchlist (GOOGL = Alphabet class A)
+TSLA NVDA ORCL GOOGL META

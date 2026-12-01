@@ -39,7 +39,9 @@ class Repo(unittest.TestCase):
         self.assertEqual(found, sorted(SKILLS))
 
     def test_root_matches_the_reel(self):
-        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git"))
+        # dawsontradingbot adds the forward test (forward/, panel/, Dockerfile) and its local data
+        ours = {"forward", "panel", "Dockerfile", ".dockerignore", "trader", "PRODUCT.md", ".impeccable"}
+        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git") and d not in ours)
         self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests"] + SKILLS))
 
     def test_frontmatter_name_and_description(self):
