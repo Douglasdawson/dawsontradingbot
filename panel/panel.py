@@ -66,10 +66,10 @@ class Handler(BaseHTTPRequestHandler):
         if not PASSWORD:
             return True
         try:
-            user, _, pw = base64.b64decode(self.headers.get("Authorization", "")[6:]).decode().partition(":")
+            user, _, pw = base64.b64decode(self.headers.get("Authorization", "")[6:]).partition(b":")
         except ValueError:
             return False
-        return hmac.compare_digest(user, "ivan") & hmac.compare_digest(pw, PASSWORD)
+        return hmac.compare_digest(user, b"ivan") & hmac.compare_digest(pw, PASSWORD.encode())  # bytes: str compare raises on non-ASCII
 
     def do_GET(self):
         path = self.path.split("?")[0]
