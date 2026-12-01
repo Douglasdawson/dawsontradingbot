@@ -112,6 +112,7 @@ def chain(sym, day, res, cfg_path, cfg, now_utc, root, offline):
     until, last = until_for(day, cfg.get("flat_by", "15:55"))
     row = {"date": day.isoformat(), "symbol": sym, "status": "blocked", "decided_at": E.iso(now_utc),
            "entry_time": trig["close_time"], "entry_bar": trig["bar_index"], "entry": trig["price"],
+           "entry_at": E.iso(E.eastern_to_utc(datetime.datetime.combine(day, E.parse_hhmm(trig["close_time"], "entry")))),
            "until": until, "last_slot": last,
            "opening_range": {k: res["opening_range"][k] for k in ("high", "low")}}
     E.write_json(p("entry.json"), E.entry_doc(res, now_utc))
@@ -194,6 +195,30 @@ def day_bars(chart, day):
 
 # ---------------------------------------------------------------- one pass
 
+def phase_of(now_et, sess, before, cutoff):
+    """Where the session is, in words the panel can show."""
+    if not sess:
+        return "closed"
+    day = now_et.date()
+    if now_et < datetime.datetime.combine(day, sess[0]):
+        return "pre-open"
+    if now_et < before:
+        return "forming"
+    if now_et < cutoff:
+        return "watching"
+    if now_et < datetime.datetime.combine(day, sess[1]):
+        return "cutoff"
+    return "after-close"
+
+
+def write_watch(root, doc):
+    os.makedirs(root, exist_ok=True)
+    tmp = os.path.join(root, "watch.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    os.replace(tmp, os.path.join(root, "watch.json"))
+
+
 def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
     cfg = E.read_config(cfg_path)
     now_utc = E.eastern_to_utc(now_et)
@@ -202,18 +227,24 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
     changed = False
     sess = E.session(day)
     today_real = E.to_eastern(E.utc_now()).date() if not offline else day
+    seen = {}
+    before = cutoff = None
 
     if sess:
         before = datetime.datetime.combine(day, E.parse_hhmm(cfg["no_entries_before"], "no_entries_before"))
+        cutoff = E.early_cutoff(day, E.parse_hhmm(cfg["no_entries_after"], "no_entries_after"),
+                                datetime.datetime.combine(day, sess[1]))
         for sym in symbols:
             if (day.isoformat(), sym) in rows or now_et < before:
                 continue
             try:
                 chart = E.get_chart(sym, "5m", day, offline, today_real)
                 res = E.evaluate(chart, now_utc, cfg=cfg)
+                seen[sym] = {k: res.get(k) for k in ("status", "reason", "level", "last", "opening_range")}
             except E.EntryError as e:
                 log("%s: %s" % (sym, e))
                 res = None
+                seen[sym] = {"status": "no-data", "reason": str(e)}
             if res and res["status"] == "triggered":
                 rows[(day.isoformat(), sym)] = chain(sym, day, res, cfg_path, cfg, now_utc, root, offline)
                 changed = True
@@ -245,6 +276,14 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
             changed = True
     if changed:
         write_journal(root, rows)
+    ok, why = E.trading_day(day)
+    write_watch(root, {
+        "at": E.iso(now_utc), "et": now_et.strftime("%Y-%m-%d %H:%M"), "date": day.isoformat(),
+        "phase": phase_of(now_et, sess, before, cutoff), "closed_reason": "" if ok else why,
+        "next_open": None if sess and now_et < datetime.datetime.combine(day, sess[0]) else E.next_open(day),
+        "opens": E.hm(sess[0]) if sess else None, "closes": E.hm(sess[1]) if sess else None,
+        "entries_from": E.hm(before.time()) if before else None, "entries_until": E.hm(cutoff.time()) if cutoff else None,
+        "symbols": seen})
     return rows
 
 

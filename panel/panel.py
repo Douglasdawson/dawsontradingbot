@@ -22,7 +22,7 @@ FILES = {
     "watchlist": "watchlist.json", "entry": "entry.json", "plan": "plan.json", "timemachine": "timemachine.json",
     "orders": "orders.json", "risk": "state/risk.json", "broker": "state/broker.json", "news": "state/news.json",
     "alerts": "alerts.json", "alerts_state": "state/alerts.json", "prices": "prices.json", "config": "config.json",
-    "journal": "journal.jsonl", "heartbeat": "heartbeat.json",
+    "journal": "journal.jsonl", "heartbeat": "heartbeat.json", "watch": "watch.json",
 }
 TRADER_DIR = "trader"
 PASSWORD = os.environ.get("PANEL_PASSWORD", "")
@@ -203,6 +203,53 @@ details { margin-top: 1rem; } summary { cursor: pointer; color: var(--muted); fo
 summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 pre { background: var(--sunken); padding: 0.875rem 1rem; border-radius: 8px; overflow: auto; font: 0.8125rem/1.5 var(--mono); max-height: 22rem; }
 .skeleton { height: 1rem; border-radius: 4px; background: var(--sunken); width: 12rem; }
+
+/* server view: tabs, plain-language rows, filters */
+.solo .shell { grid-template-columns: minmax(0, 1fr); max-width: 60rem; }
+.solo nav#nav { display: none; }
+.tabs { display: flex; gap: 0.25rem; padding: 1rem 0 0; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 10; }
+.tabs a { padding: 0.6rem 0.9rem; color: var(--muted); text-decoration: none; font-weight: 550; border-bottom: 2px solid transparent; margin-bottom: -1px; min-height: 2.75rem; display: inline-flex; align-items: center; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+.solo h2 { font-size: 1.375rem; letter-spacing: -0.015em; margin-bottom: 0.4rem; text-wrap: balance; }
+.solo h3 { margin: 1.75rem 0 0.5rem; font-size: 0.9375rem; font-weight: 650; }
+.solo .sub { font-size: 0.9375rem; }
+.alert { margin: 0 0 1rem; padding: 0.75rem 1rem; border: 1px solid var(--block); border-radius: 8px; background: var(--block-bg); color: var(--ink); max-width: 65ch; }
+ul.rows { list-style: none; margin: 1.25rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+.line { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) auto; gap: 0.75rem 1rem; align-items: baseline; padding: 0.9rem 0; border-bottom: 1px solid var(--line); margin: 0; }
+details.line { display: block; padding: 0; }
+details.line > summary { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) auto; gap: 0.75rem 1rem; align-items: baseline; padding: 0.9rem 0; min-height: 2.75rem; color: var(--ink); font-size: inherit; cursor: pointer; list-style: none; }
+details.line > summary::-webkit-details-marker { display: none; }
+details.line > summary:hover .what b { text-decoration: underline; text-underline-offset: 3px; }
+details.line[open] > summary { padding-bottom: 0.4rem; }
+details.line > dl, details.line > p { margin: 0 0 1rem 5.75rem; max-width: 38rem; }
+details.line > dl { grid-template-columns: 11rem 1fr; }
+details.line > dl dd { text-align: left; }
+.line .sym { font-weight: 700; letter-spacing: 0.01em; }
+.line .day { display: block; font-weight: 400; color: var(--muted); font-size: 0.8125rem; }
+.line .what { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.line .what b { font-weight: 600; }
+.line .what span { color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.line .fig { text-align: right; font-weight: 600; white-space: nowrap; }
+progress { width: 100%; max-width: 24rem; height: 0.5rem; accent-color: var(--accent); }
+.filters { display: flex; flex-wrap: wrap; gap: 0.6rem 1.25rem; margin: 0.75rem 0 1.5rem; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sunken); }
+.seg button { font: inherit; font-size: 0.8125rem; font-weight: 550; color: var(--muted); background: none; border: 0; border-radius: 6px; padding: 0 0.8rem; min-height: 2.5rem; cursor: pointer; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.solo .cols dl { max-width: 24rem; }
+ol.steps { max-width: 62ch; padding-left: 1.4rem; margin: 1rem 0 0; }
+ol.steps li { padding: 0.3rem 0 0.3rem 0.3rem; }
+dl.gloss { max-width: 44rem; grid-template-columns: 9rem 1fr; }
+dl.gloss dd { text-align: left; }
+@media (max-width: 40rem) {
+  .line, details.line > summary { grid-template-columns: 3.75rem minmax(0, 1fr); }
+  .line .fig, details.line > summary .fig { grid-column: 2; text-align: left; }
+  details.line > dl, details.line > p { margin-left: 0; }
+  details.line > dl { grid-template-columns: 1fr; gap: 0; } details.line > dl dd { margin-bottom: 0.5rem; }
+  dl.gloss { grid-template-columns: 1fr; gap: 0; } dl.gloss dd { margin-bottom: 0.6rem; }
+}
 @media (prefers-reduced-motion: no-preference) { .fresh { animation: fresh 0.6s ease-out; } @keyframes fresh { from { background: var(--sunken); } } }
 </style>
 </head>
@@ -226,8 +273,7 @@ const empty = (msg, c) => '<p class="empty">' + msg + (c ? " Ejecuta " + cmd(c) 
 const fwd = (f) => !!(f.journal && !f.entry && !f.plan);   // on the server: only the runner's journal exists
 
 function nav(f, now) {
-  if (fwd(f)) return "<h3>Test forward</h3>" + (f.journal ? '<a href="#test" data-to="test" class="done"><span class="mk"></span><span class="t">Diario</span><span class="d">' + f.journal.data.length + " filas · " + ago(f.journal.mtime, now) + "</span></a>" : "") +
-    "<h3>Referencia</h3>" + (f.config ? '<a href="#limites" data-to="limites" class="done"><span class="mk"></span><span class="t">Límites</span><span class="d">config.json</span></a>' : "");
+  if (fwd(f)) return "";   // the server view has its own tabs
   const w = f.watchlist, e = f.entry, p = f.plan, t = f.timemachine, o = f.orders, r = f.risk, b = f.broker, n = f.news, a = f.alerts;
   const item = (to, label, file, detail, bad) => '<a href="#' + to + '" data-to="' + to + '" class="' + (bad ? "bad" : file ? "done" : "") + '"><span class="mk"></span><span class="t">' + label + '</span><span class="d">' + (file ? esc(detail) + " · " + ago(file.mtime, now) : "sin ejecutar") + "</span></a>";
   const hits = w && w.data.hits ? w.data.hits.length : 0;
@@ -250,27 +296,140 @@ function spy() {
   document.querySelectorAll("#nav a").forEach((a) => a.setAttribute("aria-current", String(a.dataset.to === cur)));
 }
 
-function forward(f, now) {
-  const rows = (f.journal && f.journal.data) || [], hb = f.heartbeat;
-  const done = rows.filter((r) => r.status === "settled" && r.R != null);
-  const avg = (a, g) => (a.length ? a.reduce((s, r) => s + g(r), 0) / a.length : null);
-  const n = (st) => rows.filter((r) => r.status === st).length;
-  const out = (o) => done.filter((r) => r.outcome === o).length;
-  const withTm = done.filter((r) => r.tm);
-  const watcher = hb ? (now - hb.mtime > 600 ? '<p class="note"><b>El vigía no responde</b>: último latido ' + ago(hb.mtime, now) + ".</p>" : '<p class="note">Vigía activo, último latido ' + ago(hb.mtime, now) + ".</p>") : "";
-  const head = "<h2>Test forward</h2>" + '<p class="sub">TSLA, NVDA, ORCL, GOOGL y META: rotura del rango de apertura de 15 min, simulada con las velas reales y sin broker. Entradas de 9:45 a 15:30 ET, salida a las 15:55 ET. Sin comisiones ni deslizamiento.</p>' + watcher;
-  if (!rows.length) return head + empty("Todavía no hay filas. Un valor sin rotura aparece como «Sin señal» al pasar las 15:30 ET.");
-  let cum = 0; const pts = done.slice().sort((a, b) => (a.date + a.symbol < b.date + b.symbol ? -1 : 1)).map((r) => (cum += r.R));
-  const W = 560, H = 120, lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), y = (v) => H - 8 - ((v - lo) / (hi - lo || 1)) * (H - 16);
-  const curve = pts.length > 1 ? '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" style="max-width:34rem" role="img" aria-label="R acumulado: ' + nf(cum) + ' tras ' + pts.length + ' operaciones"><line x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '" stroke="var(--line)"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="' + pts.map((v, i) => (i * W) / (pts.length - 1) + "," + y(v)).join(" ") + '"/></svg>' : "";
-  const S = { open: "Abierta", settled: "Liquidada", blocked: "Bloqueada", no_trade: "Sin señal" }, O = { target: "Objetivo", stop: "Stop", close: "Cierre", no_data: "Sin datos" };
-  const body = rows.slice().sort((a, b) => (a.date + a.symbol < b.date + b.symbol ? 1 : -1)).slice(0, 60).map((r) => '<tr><td class="num">' + esc(r.date) + '</td><td class="sym">' + esc(r.symbol) + "</td><td>" + (S[r.status] || esc(r.status)) + (r.status === "blocked" ? ' <span class="why">' + esc(r.reason || "") + "</span>" : "") + '</td><td class="r num">' + (r.entry != null ? usd(r.entry) + " " + esc(r.entry_time) : "–") + '</td><td class="r num">' + (r.stop != null ? usd(r.stop) : "–") + '</td><td class="r num">' + (r.target != null ? usd(r.target) : "–") + '</td><td class="r num">' + (r.shares != null ? r.shares : "–") + '</td><td class="r num">' + (r.tm ? pct(r.tm.p_target, 0) : "–") + "</td><td>" + (r.outcome ? O[r.outcome] || esc(r.outcome) : "") + '</td><td class="r num">' + (r.R != null ? nf(r.R) : "–") + '</td><td class="r num">' + (r.pnl != null ? usd(r.pnl) : "–") + "</td></tr>").join("");
-  const cal = withTm.length ? '<dt>Objetivo primero: previsto / real</dt><dd>' + pct(avg(withTm, (r) => r.tm.p_target), 0) + " / " + pct(out("target") / done.length, 0) + "</dd><dt>Stop primero: previsto / real</dt><dd>" + pct(avg(withTm, (r) => r.tm.p_stop), 0) + " / " + pct(out("stop") / done.length, 0) + "</dd><dt>R medio: previsto / real</dt><dd>" + nf(avg(withTm, (r) => r.tm.avg_R), 3) + " / " + nf(avg(done, (r) => r.R), 3) + "</dd>" : "";
-  const summary = '<dl class="num"><dt>Sesiones con filas</dt><dd>' + new Set(rows.map((r) => r.date)).size + "</dd><dt>Operaciones liquidadas</dt><dd>" + done.length + "</dd><dt>Objetivo / stop / cierre</dt><dd>" + out("target") + " / " + out("stop") + " / " + out("close") + "</dd><dt>R acumulado</dt><dd>" + (done.length ? nf(cum) : "–") + "</dd>" + cal + "<dt>Abiertas / bloqueadas / sin señal</dt><dd>" + n("open") + " / " + n("blocked") + " / " + n("no_trade") + "</dd></dl>";
-  const chart = curve ? "<div><p class=\'sub\'>R acumulado, operación a operación (" + nf(cum) + " R en " + pts.length + ")</p>" + curve + "</div>" : "";
-  return head + '<div class="cols"><div>' + summary + "</div>" + chart + "</div>" + (done.length < 30 ? '<p class="note">Con ' + done.length + " operaciones liquidadas la muestra es pequeña: sirve para ver si el Time Machine acierta sus propias probabilidades, no para dar por buena la estrategia.</p>" : "") +
-    '<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Valor</th><th>Estado</th><th class="r">Entrada</th><th class="r">Stop</th><th class="r">Objetivo</th><th class="r">Acc.</th><th class="r">P(obj.)</th><th>Resultado</th><th class="r">R</th><th class="r">$</th></tr></thead><tbody>' + body + "</tbody></table></div>";
+// ---- forward test: Hoy / Historial / Reglas (plain Spanish, Madrid time)
+const TABS = [["hoy", "Hoy"], ["historial", "Historial"], ["reglas", "Reglas"]];
+const flt = { sym: "all", kind: "all", period: "all" };
+const openRows = new Set();
+const FWD_GOAL = 10;
+
+function etDate(day, hhmm) {            // a New York wall-clock time -> the real instant
+  const [y, m, d] = day.split("-").map(Number), [h, mi] = hhmm.split(":").map(Number), want = Date.UTC(y, m - 1, d, h, mi);
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  let t = want;
+  for (let i = 0; i < 2; i++) { const p = Object.fromEntries(f.formatToParts(new Date(t)).map((x) => [x.type, x.value])); t -= Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - want; }
+  return new Date(t);
 }
+const madrid = (day, hhmm) => (hhmm ? etDate(day, hhmm).toLocaleTimeString("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" }) : "–");
+const longDay = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const sg = (n, d = 2) => (n == null ? "–" : (n > 0 ? "+" : n < 0 ? "-" : "") + nf(Math.abs(n), d));
+const OUT = { target: "Objetivo alcanzado", stop: "Saltó el stop", close: "Cerrada al final de la sesión", no_data: "Sin datos para cerrarla" };
+const STATUS = { open: "Abierta", settled: "Liquidada", blocked: "Bloqueada", no_trade: "Sin señal" };
+
+function symbolLine(sym, row, w, today) {   // -> [headline, detail, right-hand figure]
+  if (row) {
+    if (row.status === "open") return ["Dentro desde las " + madrid(row.date, row.entry_time) + " a " + usd(row.entry), "Stop " + usd(row.stop) + " · Objetivo " + usd(row.target) + " · " + row.shares + " acciones", "Abierta"];
+    if (row.status === "settled") return [OUT[row.outcome] || "Liquidada", "Entró a " + usd(row.entry) + " y salió a " + usd(row.exit_price), row.R != null ? sg(row.R) + " R · " + sg(row.pnl) + " $" : ""];
+    if (row.status === "blocked") return ["Hubo rotura, pero el control de riesgo la bloqueó", row.reason || "", "Bloqueada"];
+    return ["Hoy no hubo rotura", "Ninguna vela cerró por encima del rango de apertura antes de la hora límite.", "Sin señal"];
+  }
+  const s = w && w.symbols && w.symbols[sym];
+  if (s && s.status === "waiting" && s.level != null) {
+    const gap = s.last ? s.last.close - s.level : null;
+    return ["Esperando la rotura", s.last ? "Última vela de 5 min: " + usd(s.last.close) + ", " + usd(Math.abs(gap)) + (gap < 0 ? " por debajo" : " por encima") + " de la línea (" + usd(s.level) + ")" : "Línea de rotura en " + usd(s.level), ""];
+  }
+  if (s && s.status === "expired") return ["Hoy no hubo rotura", "Se pasó la hora límite de entrada.", "Sin señal"];
+  if (s && s.status === "no-data") return ["Sin datos de Yahoo todavía", s.reason || "", ""];
+  const ph = w && w.phase;
+  return [ph === "pre-open" ? "Esperando a que abra el mercado" : ph === "forming" ? "Formando el rango de apertura" : ph === "closed" ? "Mercado cerrado" : "Sin datos todavía", "", ""];
+}
+
+function headline(w, hb, now) {
+  const stale = hb && now - hb.mtime > 600;
+  const warn = stale ? '<p class="alert" role="alert"><b>El vigía no responde</b> desde ' + ago(hb.mtime, now) + ". Si no vuelve solo, hay que reiniciar la app en Coolify.</p>" : "";
+  if (!w) return warn + "<h2>Esperando al vigía</h2><p class=\"sub\">Todavía no ha publicado su primer estado.</p>";
+  const d = w.date, from = madrid(d, w.entries_from), until = madrid(d, w.entries_until);
+  const M = {
+    closed: ["Mercado cerrado", (w.closed_reason === "weekend" ? "Es fin de semana." : w.closed_reason ? "Hoy es festivo en la bolsa de EE. UU." : "") + (w.next_open ? " Próxima sesión: " + longDay(w.next_open.slice(0, 10)) + ", abre a las " + madrid(w.next_open.slice(0, 10), w.next_open.slice(11)) + " (Madrid)." : "")],
+    "pre-open": ["El mercado abre hoy a las " + madrid(d, w.opens) + " (Madrid)", "Las entradas se vigilan de " + from + " a " + until + " (Madrid), cuando ya hay rango de apertura."],
+    forming: ["Se está formando el rango de apertura", "Los primeros 15 minutos fijan el máximo y el mínimo de cada valor. A las " + from + " (Madrid) empieza la vigilancia."],
+    watching: ["Vigilando " + Object.keys(w.symbols || {}).length + " valores", "Hay entrada si una vela de 5 minutos cierra por encima del máximo del rango. Entradas hasta las " + until + " (Madrid)."],
+    cutoff: ["Ya no se aceptan entradas nuevas hoy", "Las operaciones abiertas se cierran a las " + madrid(d, "15:55") + " (Madrid), antes del cierre."],
+    "after-close": ["Sesión terminada", "Las operaciones abiertas se liquidan con las velas reales a los pocos minutos del cierre."],
+  }[w.phase] || ["", ""];
+  return warn + "<h2>" + esc(M[0]) + "</h2>" + (M[1] ? '<p class="sub">' + esc(M[1]) + "</p>" : "");
+}
+
+function progress(rows) {
+  const dates = [...new Set(rows.map((r) => r.date))], full = dates.filter((d) => !rows.some((r) => r.date === d && r.status === "open")).length;
+  const done = rows.filter((r) => r.status === "settled" && r.R != null);
+  const tm = done.filter((r) => r.tm), avg = (a, g) => a.reduce((s, r) => s + g(r), 0) / a.length;
+  const verdict = full < FWD_GOAL ? "Todavía es pronto para sacar conclusiones: hacen falta unas " + FWD_GOAL + " sesiones." : tm.length ? "El Time Machine previó objetivo en el " + pct(avg(tm, (r) => r.tm.p_target), 0) + " de las operaciones; en la realidad fue el " + pct(done.filter((r) => r.outcome === "target").length / done.length, 0) + "." : "";
+  return '<h3>Progreso del test</h3><progress max="' + FWD_GOAL + '" value="' + Math.min(full, FWD_GOAL) + '" aria-label="Sesiones completas"></progress><p class="note num">' + full + " de " + FWD_GOAL + " sesiones completas · " + done.length + " operaciones liquidadas. " + esc(verdict) + "</p>";
+}
+
+function viewToday(f, now) {
+  const w = f.watch && f.watch.data, rows = (f.journal && f.journal.data) || [];
+  const idle = w && (w.phase === "closed" || w.phase === "pre-open") && rows.length;   // nothing to watch yet: show the last session instead
+  const today = idle ? rows.map((r) => r.date).sort().pop() : w && w.date, lastDay = idle ? '<h3 class="day-h">Última sesión: ' + esc(longDay(today)) + "</h3>" : "";
+  const syms = w && w.symbols ? Object.keys(w.symbols) : [...new Set(rows.map((r) => r.symbol))];
+  const list = (syms.length ? syms : ["TSLA", "NVDA", "ORCL", "GOOGL", "META"]).map((sym) => {
+    const [h, d, r] = symbolLine(sym, rows.find((x) => x.date === today && x.symbol === sym), w, today);
+    return '<li class="line"><span class="sym">' + esc(sym) + '</span><span class="what"><b>' + esc(h) + "</b>" + (d ? "<span>" + esc(d) + "</span>" : "") + '</span><span class="fig num">' + esc(r) + "</span></li>";
+  }).join("");
+  return headline(w, f.heartbeat, now) + lastDay + '<ul class="rows">' + list + "</ul>" + progress(rows);
+}
+
+function rowHtml(r) {
+  const id = r.date + r.symbol, head = r.status === "settled" ? OUT[r.outcome] || "Liquidada" : r.status === "open" ? "Dentro, pendiente de liquidar" : r.status === "blocked" ? "Hubo rotura, pero el control de riesgo la frenó" : "Ese día no hubo rotura";
+  const sub = r.entry != null ? "Entró a " + usd(r.entry) + " a las " + madrid(r.date, r.entry_time) + " (Madrid)" : esc(r.status === "blocked" ? r.reason || "" : "");
+  const fig = r.R != null ? sg(r.R) + " R · " + sg(r.pnl) + " $" : STATUS[r.status];
+  let det = "";
+  if (r.entry != null) {
+    const orr = r.opening_range, tm = r.tm, h = r.hist;
+    det = "<dl class=\"num\"><dt>Por qué entró</dt><dd>La vela de las " + esc(r.entry_time) + " ET cerró en " + usd(r.entry) + (orr ? ", por encima del máximo del rango de apertura (" + usd(orr.high) + ")." : ".") + "</dd>" +
+      "<dt>Plan</dt><dd>Stop " + usd(r.stop) + " (mitad del rango) · objetivo " + usd(r.target) + " (2 veces el riesgo) · " + r.shares + " acciones · pérdida máx. " + usd(r.max_loss) + "</dd>" +
+      (tm ? "<dt>Time Machine</dt><dd>" + pct(tm.p_target, 0) + " objetivo primero, " + pct(tm.p_stop, 0) + " stop primero, " + pct(tm.p_neither, 0) + " ninguno (" + nf(tm.replays, 0) + " simulaciones con las últimas " + tm.pool_sessions + " sesiones)</dd>" : "") +
+      (h ? "<dt>Mismo patrón en el pasado</dt><dd>" + h.triggered + " veces en " + h.sessions + " sesiones; R medio " + sg(h.avg_R, 3) + "</dd>" : "") +
+      (r.R != null ? "<dt>Cómo acabó</dt><dd>" + esc(OUT[r.outcome] || "") + ", salida a " + usd(r.exit_price) + "</dd>" : "") + "</dl>";
+  } else det = "<p class=\"note\">" + esc(r.reason || "") + "</p>";
+  return '<details class="line" data-id="' + esc(id) + '"' + (openRows.has(id) ? " open" : "") + '><summary><span class="sym">' + esc(r.symbol) + '<span class="day num">' + esc(r.date.slice(5).replace("-", "/")) + '</span></span><span class="what"><b>' + esc(head) + "</b>" + (sub ? "<span>" + sub + "</span>" : "") + '</span><span class="fig num">' + esc(fig) + "</span></summary>" + det + "</details>";
+}
+
+function seg(label, key, opts) {
+  return '<div class="seg" role="group" aria-label="' + label + '">' + opts.map(([v, t]) => '<button type="button" data-f="' + key + '" data-v="' + v + '" aria-pressed="' + (flt[key] === v) + '">' + esc(t) + "</button>").join("") + "</div>";
+}
+
+function viewHistory(f) {
+  const all = (f.journal && f.journal.data) || [];
+  if (!all.length) return "<h2>Historial</h2>" + empty("Todavía no hay operaciones. Cada sesión aparecerá aquí, también las que acaban sin señal.");
+  const syms = [...new Set(all.map((r) => r.symbol))].sort(), last = [...new Set(all.map((r) => r.date))].sort().slice(-7);
+  const rows = all.filter((r) => (flt.sym === "all" || r.symbol === flt.sym) && (flt.kind === "all" || (flt.kind === "trade" ? r.entry != null : r.entry == null)) && (flt.period === "all" || last.includes(r.date)))
+    .sort((a, b) => (a.date + a.symbol < b.date + b.symbol ? 1 : -1));
+  const done = rows.filter((r) => r.status === "settled" && r.R != null), cnt = (o) => done.filter((r) => r.outcome === o).length;
+  let cum = 0; const pts = done.slice().reverse().map((r) => (cum += r.R));
+  const W = 560, H = 110, lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), y = (v) => H - 8 - ((v - lo) / (hi - lo || 1)) * (H - 16);
+  const curve = pts.length > 1 ? '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" style="overflow:visible" role="img" aria-label="Ganancia acumulada en R: ' + nf(cum) + " tras " + pts.length + ' operaciones"><line x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '" stroke="var(--line)"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="' + pts.map((v, i) => (6 + (i * (W - 12)) / (pts.length - 1)) + "," + y(v)).join(" ") + '"/></svg>' : "";
+  const sum = done.length ? "<dl class=\"num\"><dt>Operaciones liquidadas</dt><dd>" + done.length + "</dd><dt>Objetivo / stop / cierre</dt><dd>" + cnt("target") + " / " + cnt("stop") + " / " + cnt("close") + "</dd><dt>Resultado acumulado</dt><dd>" + sg(cum) + " R · " + sg(done.reduce((s, r) => s + (r.pnl || 0), 0)) + " $</dd></dl>" : '<p class="note">Aún no hay operaciones liquidadas con estos filtros.</p>';
+  return "<h2>Historial</h2>" + '<div class="filters">' + seg("Valor", "sym", [["all", "Todos"]].concat(syms.map((s) => [s, s]))) + seg("Mostrar", "kind", [["all", "Todo"], ["trade", "Operaciones"], ["none", "Sin señal"]]) + seg("Periodo", "period", [["all", "Todo"], ["7", "7 sesiones"]]) + "</div>" +
+    '<div class="cols"><div>' + sum + (done.length ? '<p class="note">1 R es lo que se arriesgaba en cada operación (la distancia hasta el stop). Simulado, sin comisiones ni deslizamiento.</p>' : "") + "</div>" + (curve ? "<div>" + curve + "</div>" : "") + "</div>" +
+    '<ul class="rows">' + (rows.map(rowHtml).join("") || '<li class="line"><span class="what"><b>Nada con estos filtros</b></span></li>') + "</ul>";
+}
+
+function viewRules(f, now) {
+  const w = f.watch && f.watch.data, c = f.config && f.config.data, d = (w && w.date) || new Date().toISOString().slice(0, 10);
+  const t = (hhmm) => madrid(d, hhmm) + " Madrid (" + hhmm + " ET)";
+  const steps = [
+    "El mercado abre a las " + t("09:30") + ". Los primeros 15 minutos fijan el rango de apertura: su máximo y su mínimo.",
+    "De " + t((c && c.no_entries_before) || "09:45") + " a " + t((c && c.no_entries_after) || "15:30") + " se vigila cada valor. Si una vela de 5 minutos cierra por encima del máximo del rango, hay entrada.",
+    "El stop se pone a mitad del rango y el objetivo al doble de lo que se arriesga.",
+    "El Time Machine simula 10.000 desenlaces del resto del día y se anota su previsión antes de saber el resultado.",
+    "Se calcula cuántas acciones caben sin pasar de " + (c ? usd(c.max_loss_per_trade_usd, 0) : "la pérdida máxima") + " de pérdida y el control de riesgo da PASS o BLOCK.",
+    "A las " + t((c && c.flat_by) || "15:55") + " se da por cerrada la operación; unos minutos después se liquida con las velas reales y se compara con la previsión.",
+  ];
+  const G = [["Rango de apertura", "Máximo y mínimo de los primeros 15 minutos de la sesión."], ["Rotura", "Una vela de 5 minutos que cierra por encima del máximo del rango."], ["Stop", "Precio al que se abandona la operación para limitar la pérdida."], ["Objetivo", "Precio al que se recoge el beneficio: el doble del riesgo."], ["R", "Unidad de medida: 1 R es lo arriesgado en la operación. +2 R es haber ganado el doble."], ["Time Machine", "Simulación con velas reales pasadas del mismo valor. Es una estimación, no una predicción."], ["Simulado", "No se envía ninguna orden a ningún bróker y no se cuentan comisiones ni deslizamiento."]];
+  const L = c ? [["Presupuesto", usd(c.budget, 0)], ["Pérdida máx. por operación", usd(c.max_loss_per_trade_usd, 0)], ["Pérdida máx. diaria", usd(c.max_daily_loss_usd, 0)], ["Operaciones al día", c.max_trades_per_day], ["Recompensa / riesgo mínimo", nf(c.min_reward_risk, 1)]] : [];
+  return "<h2>Cómo funciona</h2><ol class=\"steps\">" + steps.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ol>" +
+    "<h3>Palabras que salen en el panel</h3><dl class=\"gloss\">" + G.map(([k, v]) => "<dt>" + k + "</dt><dd>" + v + "</dd>").join("") + "</dl>" +
+    (L.length ? "<h3>Límites de riesgo</h3><dl class=\"num\">" + L.map(([k, v]) => "<dt>" + k + "</dt><dd>" + v + "</dd>").join("") + "</dl>" : "") +
+    '<p class="note">Herramienta de prueba. No es asesoramiento financiero.</p>';
+}
+
+function forward(f, now) {
+  const v = TABS.some(([k]) => k === location.hash.slice(1)) ? location.hash.slice(1) : "hoy";
+  const tabs = '<nav class="tabs" aria-label="Secciones">' + TABS.map(([k, t]) => '<a href="#' + k + '"' + (k === v ? ' aria-current="page"' : "") + ">" + t + "</a>").join("") + "</nav>";
+  return tabs + '<section id="' + v + '">' + (v === "hoy" ? viewToday(f, now) : v === "historial" ? viewHistory(f) : viewRules(f, now)) + "</section>";
+}
+
 
 function trade(f) {
   const e = f.entry && f.entry.data, p = f.plan && f.plan.data;
@@ -347,7 +506,8 @@ async function tick() {
     $("#mode").className = "mode " + (cfg ? (cfg.paper ? "paper" : "live") : "");
     $("#meta").textContent = s.dir + " · actualizado " + new Date().toLocaleTimeString("es-ES");
     const navHtml = nav(f, s.server_time);
-    const html = fwd(f) ? '<section id="test">' + forward(f, s.server_time) + '</section><section id="limites">' + limits(f) + "</section>" :
+    document.body.classList.toggle("solo", fwd(f));
+    const html = fwd(f) ? forward(f, s.server_time) :
       (f.journal ? '<section id="test">' + forward(f, s.server_time) + "</section>" : "") + '<section id="operacion"><div class="cols"><div>' + trade(f) + "</div><div>" + odds(f) + "</div></div></section>" +
       '<section id="orden">' + order(f) + '</section><section id="watchlist">' + watch(f) + '</section><section id="alertas">' + alerts(f) + '</section><section id="limites">' + limits(f) + "</section>";
     if (html !== last) { $("#app").innerHTML = html; last = html; }
@@ -359,6 +519,9 @@ async function tick() {
 }
 tick(); setInterval(tick, 4000);
 addEventListener("scroll", () => requestAnimationFrame(spy), { passive: true });
+addEventListener("hashchange", () => { last = ""; tick(); });
+$("#app").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { flt[b.dataset.f] = b.dataset.v; last = ""; tick(); } });
+$("#app").addEventListener("toggle", (e) => { const id = e.target.dataset && e.target.dataset.id; if (id) e.target.open ? openRows.add(id) : openRows.delete(id); }, true);
 const setHeader = () => document.documentElement.style.setProperty("--hh", document.querySelector("header").offsetHeight + "px");
 setHeader(); addEventListener("resize", setHeader);
 </script>
