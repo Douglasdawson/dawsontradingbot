@@ -306,7 +306,7 @@ class RunnerWithBroker(unittest.TestCase):
         row = self.tick("2026-10-19 15:55", b)
         self.assertIn("flattened_at", row["broker"])
         self.assertFalse(self.watch()["broker"]["ok"])
-        self.assertTrue(any("not ready" in a for a in self.watch()["alerts"]))
+        self.assertTrue(any("no está lista" in a for a in self.watch()["alerts"]))
 
     def test_no_new_order_while_the_broker_is_not_ready_then_it_is_retried(self):
         b = FakeBroker(ok=False)
@@ -324,7 +324,7 @@ class RunnerWithBroker(unittest.TestCase):
         self.tick("2026-10-19 15:58", b)
         self.assertIn(("sweep",), b.calls)
         self.assertEqual(self.watch()["broker"]["leftover"]["positions"], [{"symbol": "NVDA", "qty": "3"}])
-        self.assertTrue(any("left open" in a for a in self.watch()["alerts"]))
+        self.assertTrue(any("posiciones abiertas" in a for a in self.watch()["alerts"]))
 
     def test_a_reconcile_that_fails_is_retried_until_it_reads_the_exit(self):
         b = FakeBroker(reconcile_failures=2)

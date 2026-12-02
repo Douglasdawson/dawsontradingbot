@@ -387,22 +387,22 @@ def alerts_of(rows, bk, day):
     """What should wake someone up: plain sentences, empty when all is well."""
     out = []
     if bk and not bk.get("ok"):
-        out.append("paper broker not ready: %s" % bk.get("error"))
+        out.append("La cuenta de Alpaca no está lista (%s). No se envían órdenes nuevas." % bk.get("error"))
     if bk and bk.get("leftover"):
-        out.append("positions were left open at the bell: %s" % bk["leftover"]["positions"])
+        out.append("Quedaron posiciones abiertas al cierre y el bot las cerró a la fuerza: %s." % ", ".join(str(p.get("symbol")) for p in bk["leftover"]["positions"]))
     if bk and bk.get("sweep_error"):
-        out.append("end-of-day sweep failed: %s" % bk["sweep_error"])
+        out.append("No se pudo comprobar si quedaba algo abierto al final del día (%s)." % bk["sweep_error"])
     recent = (day - datetime.timedelta(days=2)).isoformat()
     for (d, sym), r in sorted(rows.items()):
         b = r.get("broker") or {}
         if d < recent:
             continue
         if r["status"] == "open" and b.get("error") and not b.get("id") and b.get("attempts", 0) >= SEND_TRIES:
-            out.append("%s: paper order not sent after %d tries (%s)" % (sym, b["attempts"], b["error"]))
+            out.append("%s: la orden no llegó a Alpaca tras %d intentos (%s)." % (sym, b["attempts"], b["error"]))
         if r["status"] == "open" and b.get("last_error"):
-            out.append("%s: flatten failed (%s)" % (sym, b["last_error"]))
+            out.append("%s: no se pudo cerrar la posición a la hora de salida (%s)." % (sym, b["last_error"]))
         if r["status"] == "settled" and b.get("reconcile_pending") and b.get("reconcile_tries", 0) >= RECONCILE_TRIES:
-            out.append("%s %s: could not read the real fills" % (d, sym))
+            out.append("%s %s: no se pudo leer el resultado real en Alpaca." % (d, sym))
     return out
 
 

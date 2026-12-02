@@ -65,8 +65,9 @@ def count_tick(root, now_et, sess):
 
 DAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-SKIP = {"late trigger": "disparo tardío, ya no es fiable", "late": "la orden nunca llegó al broker"}
-WHY = {"target": "\U0001F3AF objetivo", "stop": "\U0001F6D1 stop", "close": "\U0001F514 cierre"}
+SKIP = {"late trigger": "se detectó tarde y el precio ya no era fiable", "late": "la orden nunca llegó al broker"}
+WHY = {"target": "llegó al objetivo de ganancia \U0001F3AF", "stop": "saltó el límite de pérdida \U0001F6D1",
+       "close": "se cerró al final del día \U0001F514"}
 
 
 def _n(x, d=1):
@@ -99,68 +100,95 @@ def _pending(r):
     return bool(b.get("reconcile_pending")) or (b.get("cid") and not b.get("id") and not b.get("skipped") and not b.get("status"))
 
 
-def _trade(sym, r, extra=""):
-    """Two lines per trade: the simulated result, then what Alpaca did."""
+def _won(r):
     b = r.get("broker") or {}
-    top = "%s <b>%s</b>  sim %s (%s)%s" % (_dot(b.get("R", r.get("R"))), html.escape(sym), _r(r.get("R")), _usd(r.get("pnl")), extra)
+    return b.get("pnl") if b.get("pnl") is not None else r.get("pnl")
+
+
+def _trade(sym, r, why_key="exit_reason"):
+    """One short block per trade: who won or lost, simulated vs Alpaca in dollars, how it ended."""
+    b = r.get("broker") or {}
+    w = _won(r)
+    word = "sin resultado todavía" if w is None else "ganó" if w > 0 else "perdió" if w < 0 else "quedó en tablas"
+    out = ["%s <b>%s</b>: %s" % (_dot(w), html.escape(sym), word)]
     if b.get("skipped"):
-        low = "\u21B3 \u26A0\uFE0F no enviada a Alpaca: %s" % SKIP.get(str(b["skipped"]).split(":")[0], html.escape(str(b["skipped"]).split(":")[0]))
-    elif b.get("fill_price") is not None:
-        low = "\u21B3 Alpaca %s (%s) \u00B7 deslizamiento %s \u00B7 %s" % (
-            _r(b.get("R")), _usd(b.get("pnl")), _n(b.get("slippage") or 0, 2), WHY.get(b.get("exit_reason"), "salida ?"))
+        out.append("     \u26A0\uFE0F No se envió a Alpaca: %s" % SKIP.get(str(b["skipped"]).split(":")[0], html.escape(str(b["skipped"]).split(":")[0])))
+        out.append("     En la simulación: %s" % _usd(r.get("pnl")))
+        return "\n".join(out)
+    if b.get("fill_price") is not None:
+        out.append("     Simulación: %s \u00B7 Alpaca: %s" % (_usd(r.get("pnl")), _usd(b.get("pnl"))))
+        out.append("     Cómo acabó: %s" % WHY.get(b.get("exit_reason"), "se cerró"))
+        sl = b.get("slippage")
+        if sl and abs(sl) >= 0.05:
+            out.append("     Compró %s $ %s por acción que en la simulación" % (_n(abs(sl), 2), "más caro" if sl > 0 else "más barato"))
     elif b.get("error"):
-        low = "\u21B3 \u274C Alpaca: error (%s)" % html.escape(str(b["error"])[:60])
+        out.append("     \u274C Alpaca no aceptó la orden: %s" % html.escape(str(b["error"])[:80]))
+        out.append("     En la simulación: %s" % _usd(r.get("pnl")))
     elif b.get("cid"):
-        low = "\u21B3 \u23F3 Alpaca: pendiente de leer el fill"
+        out.append("     \u23F3 Esperando el resultado real de Alpaca")
+        out.append("     En la simulación: %s" % _usd(r.get("pnl")))
     else:
-        return top
-    return top + "\n     " + low
+        out.append("     En la simulación: %s (sin envío a Alpaca)" % _usd(r.get("pnl")))
+    return "\n".join(out)
 
 
 def _cov(cov, day):
     if not cov.get(day):
         return ""
     pc = 100.0 * cov[day] / max(1, cov.get("_expected_" + day, 395))
-    return "\U0001F4E1 Vigía activo el %s %% de la sesión %s" % (_n(pc), "\u2705" if pc >= 99 else "\U0001F6D1" if pc < 90 else "\u26A0\uFE0F")
+    return "\U0001F4E1 El bot estuvo vigilando el %s %% del horario de bolsa %s" % (_n(pc), "\u2705" if pc >= 99 else "\U0001F6D1" if pc < 90 else "\u26A0\uFE0F")
 
 
 def close_text(rows, day, cov):
     tr = _trades(rows, day)
     blocked = sum(1 for (d, _), r in rows.items() if d == day and r.get("status") == "blocked")
-    head = "\U0001F4CA <b>Cierre \u00B7 %s</b>" % _date(day)
+    head = "\U0001F4CA <b>Resumen del día \u00B7 %s</b>" % _date(day)
+    bl = " (%d descartada%s por el control de riesgo)" % (blocked, "s" * (blocked != 1)) if blocked else ""
     if not tr:
-        return "%s\n\n\U0001F634 Sin operaciones hoy%s." % (head, " (%d bloqueada%s por riesgo)" % (blocked, "s" * (blocked != 1)) if blocked else "")
+        return "%s\n\n\U0001F634 Hoy el bot no hizo ninguna operación%s." % (head, bl)
     real_rows = [r for _, r in tr if (r.get("broker") or {}).get("pnl") is not None]
-    out = [head, "", "\U0001F539 %d operaci%s%s" % (len(tr), "ón" if len(tr) == 1 else "ones", " \u00B7 \U0001F6AB %d bloqueada%s" % (blocked, "s" * (blocked != 1)) if blocked else ""), ""]
-    out += [_trade(s, r) for s, r in tr]
-    out += ["", "\U0001F4B0 Simulado <b>%s</b> \u00B7 Alpaca paper <b>%s</b> (%d con fill real)" % (
-        _usd(sum(r.get("pnl") or 0 for _, r in tr)), _usd(sum(r["broker"]["pnl"] for r in real_rows)), len(real_rows))]
+    out = [head, "", "Hoy el bot hizo %d %s%s." % (len(tr), "operación" if len(tr) == 1 else "operaciones", bl), ""]
+    for s, r in tr:
+        out += [_trade(s, r), ""]
+    out.append("\U0001F4B0 <b>Total del día</b>: simulación %s \u00B7 Alpaca %s" % (
+        _usd(sum(r.get("pnl") or 0 for _, r in tr)), _usd(sum(r["broker"]["pnl"] for r in real_rows)) if real_rows else "n/d"))
+    out.append("<i>Alpaca es una cuenta de práctica con dinero ficticio. La simulación es lo que el bot esperaba que pasara.</i>")
     if _cov(cov, day):
-        out.append(_cov(cov, day))
+        out += ["", _cov(cov, day)]
     return "\n".join(out)
 
 
 def detail_text(rows, day, cov):
     done = [(k, r) for k, r in sorted(rows.items()) if r.get("status") == "settled"]
-    sim = [r["R"] for _, r in done if r.get("R") is not None]
-    gaps = [abs(r["R"] - r["broker"]["R"]) for _, r in done if r.get("R") is not None and (r.get("broker") or {}).get("R") is not None]
+    sim = [r["pnl"] for _, r in done if r.get("pnl") is not None]
+    pairs = [(r["pnl"], r["broker"]["pnl"], r.get("max_loss") or 50) for _, r in done
+             if r.get("pnl") is not None and (r.get("broker") or {}).get("pnl") is not None]
     real_pnl = sum((r.get("broker") or {}).get("pnl") or 0 for _, r in done)
     sessions = len({d for (d, _), _ in done})
-    out = ["\U0001F50E <b>Detalle \u00B7 %s</b>" % _date(day), ""]
+    out = ["\U0001F50E <b>Detalle de la sesión \u00B7 %s</b>" % _date(day), ""]
     for s, r in _trades(rows, day):
         p = (r.get("tm") or {}).get("p_target")
-        out.append(_trade(s, r, "\n     \U0001F3B2 el simulador daba %s %% de llegar al objetivo \u2192 %s" % (
-            _n(100 * p, 0) if p is not None else "n/d", WHY.get(r.get("outcome"), html.escape(str(r.get("outcome") or r.get("status")))))))
+        t = _trade(s, r)
+        if p is not None:
+            t += "\n     \U0001F3B2 Antes de entrar, el simulador daba un %s %% de opciones de llegar al objetivo" % _n(100 * p, 0)
+        out += [t, ""]
     if len(out) == 2:
-        out.append("Sin operaciones.")
-    gap = sum(gaps) / len(gaps) if gaps else None
+        out += ["Sin operaciones.", ""]
     if _cov(cov, day):
-        out += ["", _cov(cov, day)]
-    out += ["", "\U0001F4C8 <b>Acumulado</b> \u00B7 %d sesi%s, %d operaciones cerradas" % (sessions, "ón" if sessions == 1 else "ones", len(done)),
-            "\u2705 Aciertos simulados %d/%d \u00B7 R medio %s" % (sum(1 for x in sim if x > 0), len(sim), _r(sum(sim) / len(sim)) if sim else "n/d"),
-            "%s Diferencia sim\u2013real %s (criterio &lt; 0,15R, %d pares)" % ("\u2705" if gap is not None and gap < 0.15 else "\u26A0\uFE0F" if gap is not None else "\u26AA", "n/d" if gap is None else _n(gap, 2) + "R", len(gaps)),
-            "%s P&amp;L real %s (parada en \u2212250 $)" % ("\U0001F6D1" if real_pnl <= -250 else _dot(real_pnl), _usd(real_pnl))]
-    out += ["", "\U0001F9EA Muestra pequeña: valida el sistema, no demuestra ventaja."]
+        out += [_cov(cov, day), ""]
+    out.append("\U0001F4C8 <b>Cómo va la prueba</b> (%d sesi%s con operaciones, %d operaciones cerradas)" % (
+        sessions, "ón" if sessions == 1 else "ones", len(done)))
+    out.append("\u2705 Operaciones ganadoras en la simulación: %d de %d" % (sum(1 for x in sim if x > 0), len(sim)))
+    if pairs:
+        gap = sum(abs(a - b) for a, b, _ in pairs) / len(pairs)
+        lim = 0.15 * sum(m for *_, m in pairs) / len(pairs)
+        out.append("%s Lo real se parece a lo simulado: diferencia media de %s $ por operación (objetivo: menos de %s $)" % (
+            "\u2705" if gap < lim else "\u26A0\uFE0F", _n(gap, 0), _n(lim, 0)))
+    else:
+        out.append("\u26AA Aún no hay operaciones con resultado real para comparar")
+    out.append("%s Ganancia o pérdida real acumulada en Alpaca: %s (si baja de \u2212250 $, la prueba se detiene)" % (
+        "\U0001F6D1" if real_pnl <= -250 else _dot(real_pnl), _usd(real_pnl)))
+    out += ["", "\U0001F9EA Con tan pocas operaciones no se puede saber si el método gana dinero. Esta prueba sirve para comprobar que todo funciona y que lo real se parece a lo simulado."]
     return "\n".join(out)
 
 
@@ -176,8 +204,8 @@ def after_tick(rows, alerts, now_et, now_utc, sess, root, log=print, send=send):
     changed = False
     st["alerts"] = {today: st["alerts"].get(today, [])}
     new = [a for a in alerts if a not in st["alerts"][today]]
-    if new and send("\U0001F6A8 <b>Alerta \u00B7 dawsontradingbot</b>\n\n" + "\n".join("\u2022 " + html.escape(a) for a in new)
-                              + "\n\n\U0001F4A1 Detalle en el panel: dawsontradingbot.apps.dawsonwebs.com", log):
+    if new and send("\U0001F6A8 <b>Aviso del bot de trading</b>\n\n" + "\n".join("\u2022 " + html.escape(a) for a in new)
+                              + "\n\n\U0001F4A1 Más información en el panel: dawsontradingbot.apps.dawsonwebs.com", log):
         st["alerts"][today] += new
         changed = True
     cov = _load(root, "coverage.json") or {}

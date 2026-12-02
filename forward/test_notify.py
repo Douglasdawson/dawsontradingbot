@@ -66,7 +66,9 @@ class Notify(unittest.TestCase):
         self.assertEqual(len(self.sent), 1)
         t = self.sent[0]
         self.assertIn("2 operaciones", t)
-        self.assertIn("Simulado <b>+200 $</b> · Alpaca paper <b>+45 $</b>", t)
+        self.assertIn("simulación +200 $ · Alpaca +45 $", t)
+        self.assertIn("ganó", t)
+        self.assertIn("perdió", t)
 
     def test_the_close_summary_goes_anyway_after_the_grace_period(self):
         self.go({}, [], "2026-12-02 08:00")
@@ -77,7 +79,7 @@ class Notify(unittest.TestCase):
     def test_a_quiet_day_still_gets_its_one_line(self):
         self.go({}, [], "2026-12-02 08:00")
         self.go({}, [], "2026-12-02 16:06")
-        self.assertIn("Sin operaciones hoy", self.sent[0])
+        self.assertIn("no hizo ninguna operación", self.sent[0])
 
     def test_the_detail_goes_next_morning_once_with_the_cumulative(self):
         self.go({}, [], "2026-12-02 08:00")
@@ -88,16 +90,17 @@ class Notify(unittest.TestCase):
         self.go(rows, [], "2026-12-03 01:01", datetime.datetime(2026, 12, 3, 6, 1))
         self.assertEqual(len(self.sent), 1)
         t = self.sent[0]
-        self.assertIn("Detalle · mié 2 dic", t)
-        self.assertIn("35 % de llegar al objetivo", t)
-        self.assertIn("Diferencia sim–real 0,28R", t)    # (|2-1.94| + |2-1.5|) / 2
-        self.assertIn("P&amp;L real +163 $", t)
+        self.assertIn("Detalle de la sesión · mié 2 dic", t)
+        self.assertIn("35 % de opciones de llegar al objetivo", t)
+        self.assertIn("diferencia media de 19 $", t)    # (|100-92.8| + |100-70|) / 2 = 18.6 -> 19; limit 0.15*50 = 7.5 -> 8
+        self.assertNotIn("R)", t)
+        self.assertIn("real acumulada en Alpaca: +163 $", t)
 
     def test_texts_are_html_safe_and_in_spanish(self):
         rows = {("2026-12-02", "A<B"): dict(row("A<B"), broker={"cid": "c", "skipped": "late trigger: found 80 min after"})}
         t = N.close_text(rows, "2026-12-02", {})
         self.assertIn("A&lt;B", t)
-        self.assertIn("disparo tardío", t)
+        self.assertIn("se detectó tarde", t)
         self.assertNotIn("<B", t)
 
     def test_coverage_counts_passes_inside_the_session_only(self):
