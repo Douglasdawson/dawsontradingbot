@@ -33,7 +33,7 @@ STEP, N_BARS = 300, 78
 SLIPS = (0.0, 0.01, 0.02, 0.05)
 CENT = Decimal("0.01")
 # config name -> (opening range minutes, first entry, target in R or None for "no target", universe)
-CONFIGS = {"A15_2R": (15, "09:45", 2, "u10"), "A15_1R": (15, "09:45", 1, "u10"), "A15_N": (15, "09:45", None, "u10"),
+CONFIGS = {"A15_2R": (15, "09:45", 2, "all"), "A15_1R": (15, "09:45", 1, "all"), "A15_N": (15, "09:45", None, "all"),
            "B5_2R": (5, "09:35", 2, "all"), "B5_1R": (5, "09:35", 1, "all"), "B5_N": (5, "09:35", None, "all")}
 SEL = (2016, 2021)
 VAL = (2022, 2026)
@@ -213,8 +213,8 @@ def pick(trades, years, rv_min=None, top=None):
     return sorted(rows, key=lambda t: (t["date"], t["sym"]))
 
 
-def bootstrap(rows, slip, n=10000, seed=SEED):
-    """95 % interval of the mean R, resampling whole DAYS (the breakouts of one day move together)."""
+def bootstrap(rows, slip, n=10000, seed=SEED, tail=0.025):
+    """(1 - 2 x tail) interval, 95 % by default, of the mean R, resampling whole DAYS (the breakouts of one day move together)."""
     by = {}
     for t in rows:
         by.setdefault(t["date"], []).append(net(t, slip)[0])
@@ -229,7 +229,7 @@ def bootstrap(rows, slip, n=10000, seed=SEED):
             s, m = s + a, m + b
         means.append(s / m if m else 0.0)
     means.sort()
-    return round(means[int(0.025 * n)], 3), round(means[int(0.975 * n)], 3)
+    return round(means[int(tail * n)], 3), round(means[int((1 - tail) * n)], 3)
 
 
 def stats(rows, slip=0.02, ci=False):
@@ -258,7 +258,7 @@ def stats(rows, slip=0.02, ci=False):
 
 def variants():
     """name -> (config, rv floor, top N). Declared in docs/backtest-orb.md; E is built after the selection."""
-    return {"A": ("A15_2R", None, None), "B": ("B5_2R_u10", None, None), "C1": ("B5_2R_u10", 1, None),
+    return {"A": ("A15_2R_u10", None, None), "B": ("B5_2R_u10", None, None), "C1": ("B5_2R_u10", 1, None),
             "C2": ("B5_2R_u10", 2, None), "D5": ("B5_2R", 1, 5), "D10": ("B5_2R", 1, 10), "D20": ("B5_2R", 1, 20)}
 
 
