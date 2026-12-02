@@ -57,6 +57,13 @@ class Panel(unittest.TestCase):
         self.assertEqual(get(self.port, "/static/app.js")[:2], (200, "text/javascript; charset=utf-8"))
         self.assertEqual(get(self.port, "/static/app.css")[:2], (200, "text/css; charset=utf-8"))
 
+    def test_pages_carry_hardening_headers(self):
+        req = urllib.request.Request("http://127.0.0.1:%d/" % self.port)
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual(r.headers["X-Frame-Options"], "DENY")
+            self.assertEqual(r.headers["X-Content-Type-Options"], "nosniff")
+            self.assertIn("default-src 'self'", r.headers["Content-Security-Policy"])
+
     def test_only_the_allowlisted_assets_are_served(self):
         for path in ("/static/../panel.py", "/static/index.html", "/static/", "/static/test_panel.py", "/panel.py", "/nope"):
             self.assertEqual(get(self.port, path)[0], 404, path)
