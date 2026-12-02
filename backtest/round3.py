@@ -23,6 +23,7 @@ MIN_N = 1000
 POS_YEARS = 7
 SLIPS = (0.0, 0.01, 0.02, 0.05)
 LAST_ENTRY_SLOT = 72                      # 15:30
+ENTRY_BAR_STOP = "R3_OPTIMISTIC" not in os.environ   # pre-registered: True = the entry bar can stop the trade out (stop first)
 MIN_OPEN, MIN_VOL, MIN_ATR, MIN_RV, STOP_ATR = 5.0, 1_000_000, 0.5, 1.0, 0.10
 
 
@@ -69,7 +70,7 @@ def ref_trade(day, bars, atr, sides=(1, -1)):
             continue
         risk = STOP_ATR * atr
         stop = entry - side * risk
-        for j in range(k, last + 1):
+        for j in range(k if ENTRY_BAR_STOP else k + 1, last + 1):
             x = bars[j]
             if side * (stop - (x["l"] if side == 1 else x["h"])) >= 0:       # the bar reaches the stop
                 gap = side * (x["o"] - stop) < 0 and j > k
@@ -170,6 +171,8 @@ def report(doc):
 
 def main(argv):
     if len(argv) >= 3 and argv[0] == "build":
+        if "--optimistic" in argv:                                    # sensitivity only, not part of the criterion; env so Pool workers see it
+            os.environ["R3_OPTIMISTIC"] = "1"
         doc = build(argv[1], argv[2], "--shuffle" in argv)
         print("built:", {k: len(v) for k, v in doc["trades"].items()}, "symbols", len(doc["symbols"]), "eligible days", sum(len(v) for v in doc["elig"].values()))
     elif len(argv) >= 2 and argv[0] == "report":
