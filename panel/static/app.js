@@ -88,7 +88,7 @@ function headline(f, now) {
     closed: ["Mercado cerrado", (w.closed_reason === "weekend" ? "Es fin de semana." : w.closed_reason ? "Hoy es festivo en la bolsa de EE. UU." : "") + (w.next_open ? " Próxima sesión: " + longDay(w.next_open.slice(0, 10)) + ", abre a las " + madrid(w.next_open.slice(0, 10), w.next_open.slice(11)) + " (Madrid)." : "")],
     "pre-open": ["El mercado abre hoy a las " + madrid(d, w.opens) + " (Madrid)", "Las entradas se vigilan de " + from + " a " + until + " (Madrid), cuando ya hay rango de apertura."],
     forming: ["Se está formando el rango de apertura", "Los primeros 15 minutos fijan el máximo y el mínimo de cada valor. A las " + from + " (Madrid) empieza la vigilancia."],
-    watching: ["Vigilando " + Object.keys(w.symbols || {}).length + " valores", "Hay entrada si una vela de 5 minutos cierra por encima del máximo del rango. Entradas hasta las " + until + " (Madrid)."],
+    watching: ["Vigilando " + new Set([...((S && S.symbols) || []), ...Object.keys(w.symbols || {})]).size + " valores", "Hay entrada si una vela de 5 minutos cierra por encima del máximo del rango. Entradas hasta las " + until + " (Madrid)."],
     cutoff: ["Ya no se aceptan entradas nuevas hoy", "Las operaciones abiertas se cierran a las " + madrid(d, flatBy(f)) + " (Madrid), antes del cierre."],
     "after-close": ["Sesión terminada", "Las operaciones abiertas se liquidan con las velas reales a los pocos minutos del cierre."],
   }[w.phase] || ["", ""];
@@ -109,13 +109,16 @@ function viewToday(f, now) {
   const today = idle ? rows.map((r) => r.date).sort().pop() : w && w.date;
   const lastDay = idle ? "<h3>Última sesión: " + esc(longDay(today)) + "</h3>" : "";
   // The watcher stops reporting a symbol once it has a journal row, so the list is the union of both.
-  const syms = [...new Set([...Object.keys((w && w.symbols) || {}), ...rows.filter((r) => r.date === today).map((r) => r.symbol)])].sort();
+  const syms = [...new Set([...((S && S.symbols) || []), ...Object.keys((w && w.symbols) || {}), ...rows.filter((r) => r.date === today).map((r) => r.symbol)])].sort();
   const list = syms.map((sym) => {
     const [h, d, r] = symbolLine(sym, rows.find((x) => x.date === today && x.symbol === sym), w);
     return '<li class="line"><span class="sym">' + esc(sym) + '</span><span class="what"><b>' + esc(h) + "</b>" + (d ? "<span>" + esc(d) + "</span>" : "") + '</span><span class="fig num">' + esc(r) + "</span></li>";
   }).join("");
   const bk = w && w.broker && w.broker.fatal ? '<p class="banner bad" role="alert"><b>La cuenta de Alpaca no es paper:</b> el vigía no toca nada en ella. ' + esc(w.broker.error) + "</p>" : w && w.broker ? (w.broker.ok ? '<p class="note">Alpaca paper conectada' + (w.broker.equity != null ? ", cuenta de " + usd(w.broker.equity, 0) : "") + ". Las órdenes se envían solas a la cuenta de prueba.</p>" : '<p class="banner warn" role="status"><b>Alpaca paper desactivada:</b> ' + esc(w.broker.error) + ". Se sigue anotando solo en simulado.</p>") : "";
-  return headline(f, now) + bk + lastDay + (list ? '<ul class="rows">' + list + "</ul>" : empty("Sin valores todavía", "El vigía aún no ha publicado qué valores mira.")) + progress(rows) + fresh(f, "watch") + fresh(f, "heartbeat");
+  const lo = w && w.broker && w.broker.leftover, so = w && w.broker && w.broker.sweep_error;
+  const left = (lo ? '<p class="banner warn" role="alert"><b>Había posiciones abiertas en Alpaca fuera de una operación</b> (' + esc((lo.positions || []).map((p) => (p && (p.symbol || p.sym)) || p).join(", ")) + "): el vigía las cerró a las " + esc(new Date(lo.at).toLocaleTimeString("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" })) + " (Madrid).</p>" : "") +
+    (so ? '<p class="banner warn" role="alert"><b>No se pudo comprobar si quedan posiciones abiertas:</b> ' + esc(so) + "</p>" : "");
+  return headline(f, now) + bk + left + lastDay + (list ? '<ul class="rows">' + list + "</ul>" : empty("Sin valores todavía", "El vigía aún no ha publicado qué valores mira.")) + progress(rows) + fresh(f, "watch") + fresh(f, "heartbeat");
 }
 
 function brokerRows(b) {

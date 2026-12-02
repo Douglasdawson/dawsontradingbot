@@ -51,13 +51,22 @@ def load(name):
         return None
 
 
+def watch_symbols():
+    """The forward watchlist, so Hoy can list values before the runner's first tick of the day."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "forward", "symbols.txt"), encoding="utf-8") as fh:
+            return [t.upper() for line in fh for t in line.split("#")[0].split()]
+    except OSError:
+        return []
+
+
 def state():
     doc = {k: load(k) for k in FILES}
     cfg = (doc.get("config") or {}).get("data") or {}
     cfg.pop("sec_user_agent", None)  # holds a name and email; the page has no use for it
     home = os.path.expanduser("~")
     shown = os.path.abspath(TRADER_DIR)
-    return {"files": doc, "server_time": time.time(), "heartbeat_max_age": HEARTBEAT_MAX_AGE, "paths": FILES, "dir": ("~" + shown[len(home):]) if shown.startswith(home + os.sep) else shown}
+    return {"files": doc, "server_time": time.time(), "heartbeat_max_age": HEARTBEAT_MAX_AGE, "paths": FILES, "symbols": watch_symbols(), "dir": ("~" + shown[len(home):]) if shown.startswith(home + os.sep) else shown}
 
 
 class Handler(BaseHTTPRequestHandler):
