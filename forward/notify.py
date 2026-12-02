@@ -158,7 +158,43 @@ def close_text(rows, day, cov):
     return "\n".join(out)
 
 
-def detail_text(rows, day, cov):
+def _avg(xs):
+    xs = [x for x in xs if x is not None]
+    return sum(xs) / len(xs) if xs else None
+
+
+def shadow_text(doc):
+    """Yahoo (what decides) against Alpaca (what we are testing as a better source), in plain words."""
+    ok = {s: v for s, v in ((doc or {}).get("symbols") or {}).items() if "error" not in v}
+    if not ok:
+        return ""
+    out = ["\U0001F50D <b>Comparación de datos</b> (¿se parecen Yahoo y Alpaca?)",
+           "Hoy el bot decidió con Yahoo. Alpaca solo se descargó en paralelo para comparar, no influyó en nada."]
+    for key, name in (("sip", "Alpaca con todas las bolsas (llega con 15 min de retraso)"),
+                      ("iex", "Alpaca en tiempo real (solo una bolsa, ve menos operaciones)")):
+        rs = [v[key] for v in ok.values() if key in v]
+        if not rs:
+            continue
+        same = sum(1 for r in rs if r.get("same_entry"))
+        px, rng, miss = _avg([r.get("close_mean") for r in rs]), _avg([r.get("or_high_diff") for r in rs]), _avg([r.get("missing") for r in rs])
+        out += ["", "\u2022 <b>%s</b>" % name,
+                "   Los precios difieren de media %s céntimos por vela" % ("n/d" if px is None else _n(px, 1)),
+                "   El techo del rango de apertura difiere %s céntimos" % ("n/d" if rng is None else _n(rng, 1)),
+                "   Velas que Yahoo tiene y Alpaca no: %s de media" % ("n/d" if miss is None else _n(miss, 1)),
+                "   %s Con sus datos el bot habría hecho lo mismo en %d de %d valores" % (
+                    "\u2705" if same == len(rs) else "\u26A0\uFE0F", same, len(rs))]
+    lag = doc.get("lag") or {}
+    if lag.get("yahoo") or lag.get("iex"):
+        out += ["", "\u23F1\uFE0F Segundos que tarda en aparecer una vela ya cerrada: " + ", ".join(
+            "%s %s" % (n, "n/d" if k not in lag else "%d s" % lag[k]["mean"]) for k, n in (("yahoo", "Yahoo"), ("iex", "Alpaca en tiempo real")))]
+    fd = [v.get("full_days") for v in ok.values() if v.get("full_days")]
+    if fd:
+        out.append("\U0001F4C5 Días completos en los últimos ~60 que sirven al simulador: Yahoo %s, Alpaca %s (de media)" % (
+            _n(_avg([f["yahoo"] for f in fd]), 0), _n(_avg([f["sip"] for f in fd]), 0)))
+    return "\n".join(out)
+
+
+def detail_text(rows, day, cov, shadow=None):
     done = [(k, r) for k, r in sorted(rows.items()) if r.get("status") == "settled"]
     sim = [r["pnl"] for _, r in done if r.get("pnl") is not None]
     pairs = [(r["pnl"], r["broker"]["pnl"], r.get("max_loss") or 50) for _, r in done
@@ -188,6 +224,8 @@ def detail_text(rows, day, cov):
         out.append("\u26AA Aún no hay operaciones con resultado real para comparar")
     out.append("%s Ganancia o pérdida real acumulada en Alpaca: %s (si baja de \u2212250 $, la prueba se detiene)" % (
         "\U0001F6D1" if real_pnl <= -250 else _dot(real_pnl), _usd(real_pnl)))
+    if shadow_text(shadow):
+        out += ["", shadow_text(shadow)]
     out += ["", "\U0001F9EA Con tan pocas operaciones no se puede saber si el método gana dinero. Esta prueba sirve para comprobar que todo funciona y que lo real se parece a lo simulado."]
     return "\n".join(out)
 
@@ -219,7 +257,7 @@ def after_tick(rows, alerts, now_et, now_utc, sess, root, log=print, send=send):
                 changed = True
     if now_utc.hour * 60 + now_utc.minute >= 355:      # after the 05:50 UTC briefing
         past = sorted({d for (d, _), r in rows.items() if d < today and r.get("status") in ("open", "settled")})
-        if past and "detail:" + past[-1] not in st["sent"] and send(detail_text(rows, past[-1], cov), log):
+        if past and "detail:" + past[-1] not in st["sent"] and send(detail_text(rows, past[-1], cov, _load(root, "shadow/%s.json" % past[-1])), log):
             st["sent"].append("detail:" + past[-1])
             changed = True
     if changed:

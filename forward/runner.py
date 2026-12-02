@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import broker as B  # noqa: E402
+import marketdata as MD  # noqa: E402
 import notify as N  # noqa: E402
 
 
@@ -549,6 +550,19 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
     return rows
 
 
+def shadow(cl, symbols, now_et, root, cfg_path, log=print):
+    """Alpaca data next to Yahoo, for comparison only: nothing here can change a decision or a journal row."""
+    day = now_et.date()
+    sess = E.session(day)
+    if not sess:
+        return
+    opn = datetime.datetime.combine(day, sess[0])
+    if opn <= now_et < datetime.datetime.combine(day, sess[1]) + datetime.timedelta(minutes=MD.EOD_AFTER_MIN):
+        MD.live(cl, E, symbols, day.isoformat(), E.ts_of(E.eastern_to_utc(opn)), log)
+    if MD.eod_due(root, now_et, sess, E):
+        MD.eod(cl, E, symbols, day, E.read_config(cfg_path), root, log)
+
+
 def heartbeat(root, ticks, err, errors=0):
     os.makedirs(root, exist_ok=True)
     tmp = os.path.join(root, "heartbeat.json.tmp")
@@ -571,8 +585,12 @@ def daemon(args):
     ticks, err, errors = 0, None, 0
     broker = B.from_env()
     hc = os.environ.get("HC_PING_URL")
-    print("paper broker: %s | healthchecks: %s | code %s" % ("ON (Alpaca paper)" if broker else "off (simulated only)",
-                                                           "on" if hc else "off", code_fingerprint()), flush=True)
+    dc = MD.client()
+    if dc:                                  # Yahoo keeps deciding; this only notes when it showed each bar
+        MD.wrap_yahoo(E, lambda: E.to_eastern(E.utc_now()).date().isoformat())
+    print("paper broker: %s | healthchecks: %s | data shadow: %s | code %s" % (
+        "ON (Alpaca paper)" if broker else "off (simulated only)", "on" if hc else "off", "on" if dc else "off",
+        code_fingerprint()), flush=True)
     while True:
         alerts = []
         try:
@@ -585,6 +603,11 @@ def daemon(args):
                 N.after_tick(rows, alerts, now_et, E.utc_now(), E.session(now_et.date()), args.home, log=print)
             except Exception as e:
                 print("notify failed: %s" % type(e).__name__, flush=True)
+            if dc:                          # the data comparison must never be able to fail a pass either
+                try:
+                    shadow(dc, read_symbols(args.symbols), now_et, args.home, args.config, log=print)
+                except Exception as e:
+                    print("shadow failed: %s: %s" % (type(e).__name__, str(e)[:100]), flush=True)
         except Exception as e:          # the loop must outlive any one bad pass
             err = "%s: %s" % (type(e).__name__, e)
             print("tick failed:", err, flush=True)

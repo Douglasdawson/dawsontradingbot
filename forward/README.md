@@ -17,3 +17,14 @@
 `watch.json.alerts` lists what needs a human. With `HC_PING_URL` set the runner pings healthchecks.io every pass
 (`/fail` when a pass failed or there are alerts); no ping in the check's period = the daemon is dead.
 The entrypoint restarts the container if the heartbeat is older than 10 min.
+
+## Data shadow (Alpaca data next to Yahoo; comparison only, never decides)
+Active when `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` are set (turn off with `DATA_SHADOW=off`). Yahoo still decides every
+trade. `marketdata.py` (read-only, `data.alpaca.markets`, free plan):
+- While the market is open, one request per symbol per pass to Alpaca (IEX) and a pass-through around `E.yahoo_get` note how
+  many seconds after a bar closed each source first showed it. Memory only; the first failure ends that pass's requests.
+- 20 min after the bell it downloads the day (IEX = one exchange in real time, SIP = all exchanges, 15+ min old) plus 60 days,
+  compares with Yahoo in cents, and runs trader-entry's own rule on each source to see if the same trigger would have fired.
+  Result: `$TRADER_HOME/shadow/<date>.json`, summarised in plain Spanish in the next morning's Telegram detail.
+- Not covered yet: the Time Machine's `p_target` is not recomputed on Alpaca bars (only the count of usable 78-bar days).
+- Changing the source that decides is a rule change: new version of `docs/criterio-test.md` and the session count restarts.
