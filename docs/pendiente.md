@@ -14,3 +14,4 @@
 - Panel findings from the 2026-12-02 audit (open-symbol in "Hoy", stale watch age, unescaped sinks, security headers) are with the panel session.
 - Data shadow: after >= 3 sessions of `shadow/<date>.json`, write `docs/datos-yahoo-vs-alpaca.md` with the verdict (can Alpaca replace Yahoo as the trigger source? is paid real-time SIP needed?). The morning comparison is only sent for days with trades.
 - Data shadow: recompute the Time Machine on Alpaca bars (`--offline`) to see how much `p_target` moves.
+- Decision after the backtests (ORB closed, test continues as pipeline validation, no 60-session extension for this rule): `docs/decision-2026-12-02.md`.
