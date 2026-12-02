@@ -1,4 +1,4 @@
-# Pre-registered criterion for the forward test (DRAFT: needs the owner's approval before it counts)
+# Pre-registered criterion for the forward test (APPROVED by the owner on 2026-12-02, before the first session with the mirror ON)
 
 Written on 2026-12-02, before the first session with the Alpaca paper mirror ON. Not to be edited after the fact.
 
