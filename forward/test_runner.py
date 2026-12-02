@@ -90,6 +90,13 @@ class Forward(unittest.TestCase):
         self.assertEqual(R.until_for(datetime.date(2026, 11, 27), "15:55"), ("13:00", 41))
         self.assertEqual(R.until_for(datetime.date(2026, 10, 19), "15:55"), ("15:55", 76))
 
+    def test_symbols_file_ignores_comments(self):
+        self.assertEqual(R.read_symbols(), ["TSLA", "NVDA", "ORCL", "GOOGL", "META"])
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
+            fh.write("# a comment with words\nTSLA nvda  # trailing note\n")
+        self.assertEqual(R.read_symbols(fh.name), ["TSLA", "NVDA"])
+        os.unlink(fh.name)
+
 
 if __name__ == "__main__":
     unittest.main()

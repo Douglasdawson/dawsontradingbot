@@ -49,7 +49,7 @@ def home():
 def read_symbols(path=None):
     path = path or os.path.join(HERE, "symbols.txt")
     with open(path, encoding="utf-8") as fh:
-        return [s.upper() for s in fh.read().split() if not s.startswith("#")]
+        return [t.upper() for line in fh for t in line.split("#")[0].split()]  # "#" starts a comment to end of line
 
 
 # ---------------------------------------------------------------- journal (one row per date+symbol)
