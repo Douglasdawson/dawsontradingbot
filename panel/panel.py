@@ -37,8 +37,16 @@ def load(name):
     path = os.path.join(TRADER_DIR, FILES[name])
     try:
         with open(path, encoding="utf-8") as fh:
-            data = [json.loads(l) for l in fh if l.strip()] if path.endswith(".jsonl") else json.load(fh)
-        return {"data": data, "mtime": os.path.getmtime(path)}
+            if not path.endswith(".jsonl"):
+                return {"data": json.load(fh), "mtime": os.path.getmtime(path)}
+            lines = [l for l in fh if l.strip()]
+        data, bad = [], 0
+        for i, l in enumerate(lines):
+            try:
+                data.append(json.loads(l))
+            except ValueError:
+                bad += i < len(lines) - 1   # a half-written LAST line is just the runner mid-append
+        return {"data": data, "mtime": os.path.getmtime(path), "bad": int(bad)}
     except (OSError, ValueError):  # missing or half-written: the next poll gets it
         return None
 

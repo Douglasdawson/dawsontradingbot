@@ -12,7 +12,7 @@ const empty = (title, msg, c) => '<div class="empty"><b>' + title + "</b>" + msg
 
 let S = null;                 // last good /api/state
 let PATHS = {};               // file key -> path inside trader/, from the server
-const fwd = (f) => !!(f.journal && !f.entry && !f.plan);   // on the server only the runner's journal exists
+const fwd = (f) => !!((f.journal || f.heartbeat) && !f.entry && !f.plan);   // on the server only the runner's journal exists
 const maxAge = () => (S && S.heartbeat_max_age) || 600;
 
 // Source line: which file, how old. The <time> text is filled in by stamp(), so it never forces a repaint.
@@ -77,8 +77,9 @@ function symbolLine(sym, row, w) {   // -> [headline, detail, right-hand figure]
 function headline(f, now) {
   const w = f.watch && f.watch.data, hb = f.heartbeat;
   const warn = hb && now - hb.mtime > maxAge() ? '<p class="banner bad" role="alert"><b>El vigía no responde</b> desde ' + ago(hb.mtime, now) + ". Si no vuelve solo, hay que reiniciar la app en Coolify.</p>" : "";
+  const jr = f.journal, jbad = !jr && hb ? "<b>No se puede leer el diario</b> (journal.jsonl falta o está dañado) aunque el vigía está activo." : jr && jr.bad ? "<b>El diario tiene " + esc(jr.bad) + " línea(s) dañada(s)</b>: se ignoran, pero conviene revisarlas." : "";
   const live = w && ["forming", "watching", "cutoff"].includes(w.phase), wAge = f.watch ? now - f.watch.mtime : 0;
-  const tick = (live && wAge > 180 ? '<p class="banner warn" role="alert"><b>El estado de la sesión no se actualiza</b> desde ' + ago(f.watch.mtime, now) + ". Los datos de abajo pueden estar atrasados.</p>" : "") +
+  const tick = (jbad ? '<p class="banner bad" role="alert">' + jbad + "</p>" : "") + (live && wAge > 180 ? '<p class="banner warn" role="alert"><b>El estado de la sesión no se actualiza</b> desde ' + ago(f.watch.mtime, now) + ". Los datos de abajo pueden estar atrasados.</p>" : "") +
     (hb && (hb.errors > 0 || hb.last_error) ? '<p class="banner warn" role="alert"><b>El vigía tiene ticks fallidos</b>' + (hb.errors ? " (" + esc(hb.errors) + " seguidos)" : "") + (hb.last_error ? ": " + esc(hb.last_error) : "") + ".</p>" : "") +
     (w && Array.isArray(w.alerts) ? w.alerts.map((a) => '<p class="banner warn" role="alert">' + esc(a) + "</p>").join("") : "");
   if (!w) return warn + tick + '<h2 class="headline">Esperando al vigía</h2><p class="sub">Todavía no ha publicado su primer estado.</p>';
@@ -96,10 +97,10 @@ function headline(f, now) {
 
 function progress(rows) {
   const dates = [...new Set(rows.map((r) => r.date))], full = dates.filter((d) => !rows.some((r) => r.date === d && r.status === "open")).length;
-  const done = rows.filter((r) => r.status === "settled" && r.R != null);
+  const done = rows.filter((r) => r.status === "settled" && r.R != null), wins = done.filter((r) => r.R > 0).length;
   const tm = done.filter((r) => r.tm), avg = (a, g) => a.reduce((s, r) => s + g(r), 0) / a.length;
   const verdict = full < FWD_GOAL ? "Todavía es pronto para sacar conclusiones: hacen falta unas " + FWD_GOAL + " sesiones." : tm.length ? "El Time Machine previó objetivo en el " + pct(avg(tm, (r) => r.tm.p_target), 0) + " de las operaciones; en la realidad fue el " + pct(done.filter((r) => r.outcome === "target").length / done.length, 0) + "." : "";
-  return '<h3>Progreso del test</h3><progress max="' + FWD_GOAL + '" value="' + Math.min(full, FWD_GOAL) + '" aria-label="Sesiones completas"></progress><p class="note num">' + full + " de " + FWD_GOAL + " sesiones completas · " + done.length + " operaciones liquidadas. " + esc(verdict) + "</p>";
+  return '<h3>Progreso del test</h3><progress max="' + FWD_GOAL + '" value="' + Math.min(full, FWD_GOAL) + '" aria-label="Sesiones completas"></progress><p class="note num">' + full + " de " + FWD_GOAL + " sesiones completas · " + done.length + " operaciones liquidadas" + (done.length ? ", " + wins + " con ganancia, R medio " + sg(avg(done, (r) => r.R), 2) + (done.length < 30 ? " (muestra pequeña, no concluyente)" : "") : "") + ". " + esc(verdict) + "</p>";
 }
 
 function viewToday(f, now) {

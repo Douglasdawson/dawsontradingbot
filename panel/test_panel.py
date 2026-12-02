@@ -57,6 +57,17 @@ class Panel(unittest.TestCase):
         self.assertEqual(get(self.port, "/static/app.js")[:2], (200, "text/javascript; charset=utf-8"))
         self.assertEqual(get(self.port, "/static/app.css")[:2], (200, "text/css; charset=utf-8"))
 
+    def test_journal_tolerates_a_half_written_last_line_and_flags_a_broken_middle_one(self):
+        jp = os.path.join(P.TRADER_DIR, "journal.jsonl")
+        with open(jp, "w") as fh:
+            fh.write('{"date": "2026-01-02"}\n{"date": "2026-01-')
+        j = json.loads(get(self.port, "/api/state")[2])["files"]["journal"]
+        self.assertEqual((len(j["data"]), j["bad"]), (1, 0))
+        with open(jp, "w") as fh:
+            fh.write('{"date": "2026-01-02"}\nnot json\n{"date": "2026-01-03"}\n')
+        j = json.loads(get(self.port, "/api/state")[2])["files"]["journal"]
+        self.assertEqual((len(j["data"]), j["bad"]), (2, 1))
+
     def test_pages_carry_hardening_headers(self):
         req = urllib.request.Request("http://127.0.0.1:%d/" % self.port)
         with urllib.request.urlopen(req, timeout=5) as r:
