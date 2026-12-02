@@ -52,8 +52,8 @@ class Notify(unittest.TestCase):
         self.go({}, ["a"], "2026-12-02 10:01")
         self.go({}, ["a", "b"], "2026-12-02 10:02")
         self.assertEqual(len(self.sent), 2)
-        self.assertIn("- b", self.sent[1])
-        self.assertNotIn("- a", self.sent[1])
+        self.assertIn("• b", self.sent[1])
+        self.assertNotIn("• a", self.sent[1])
 
     def test_the_close_summary_waits_for_the_real_fills_then_goes_once(self):
         self.go({}, [], "2026-12-02 08:00")                                  # seeds the state
@@ -66,7 +66,7 @@ class Notify(unittest.TestCase):
         self.assertEqual(len(self.sent), 1)
         t = self.sent[0]
         self.assertIn("2 operaciones", t)
-        self.assertIn("Simulado +200 $ | Alpaca paper +45 $", t)
+        self.assertIn("Simulado <b>+200 $</b> · Alpaca paper <b>+45 $</b>", t)
 
     def test_the_close_summary_goes_anyway_after_the_grace_period(self):
         self.go({}, [], "2026-12-02 08:00")
@@ -77,7 +77,7 @@ class Notify(unittest.TestCase):
     def test_a_quiet_day_still_gets_its_one_line(self):
         self.go({}, [], "2026-12-02 08:00")
         self.go({}, [], "2026-12-02 16:06")
-        self.assertIn("sin operaciones", self.sent[0])
+        self.assertIn("Sin operaciones hoy", self.sent[0])
 
     def test_the_detail_goes_next_morning_once_with_the_cumulative(self):
         self.go({}, [], "2026-12-02 08:00")
@@ -88,10 +88,17 @@ class Notify(unittest.TestCase):
         self.go(rows, [], "2026-12-03 01:01", datetime.datetime(2026, 12, 3, 6, 1))
         self.assertEqual(len(self.sent), 1)
         t = self.sent[0]
-        self.assertIn("Detalle 2026-12-02", t)
-        self.assertIn("p_target 35%", t)
-        self.assertIn("|R sim - R real| 0.28R", t)       # (|2-1.94| + |2-1.5|) / 2
-        self.assertIn("+163 $", t)
+        self.assertIn("Detalle · mié 2 dic", t)
+        self.assertIn("35 % de llegar al objetivo", t)
+        self.assertIn("Diferencia sim–real 0,28R", t)    # (|2-1.94| + |2-1.5|) / 2
+        self.assertIn("P&amp;L real +163 $", t)
+
+    def test_texts_are_html_safe_and_in_spanish(self):
+        rows = {("2026-12-02", "A<B"): dict(row("A<B"), broker={"cid": "c", "skipped": "late trigger: found 80 min after"})}
+        t = N.close_text(rows, "2026-12-02", {})
+        self.assertIn("A&lt;B", t)
+        self.assertIn("disparo tardío", t)
+        self.assertNotIn("<B", t)
 
     def test_coverage_counts_passes_inside_the_session_only(self):
         for hhmm in ("09:29", "09:30", "09:31", "16:04", "16:05"):
