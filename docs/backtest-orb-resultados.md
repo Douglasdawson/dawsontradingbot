@@ -41,6 +41,17 @@ positivo sería ruido de todos modos.
   inventada. El simulador no regala nada. El día de prueba del repo reproduce entrada 364,18, parada 358,32, objetivo 375,90
   y 8 acciones, como el runner.
 
+## Corrección de D (2-dic-2026, misma tarde)
+Las filas D5, D10 y D20 de la tabla de arriba elegían los N mejores entre las operaciones que ya habían disparado, no entre todas
+las acciones elegibles del día. Recalculadas bien con los mismos datos (60 valores, 2 céntimos, validación 2022-2026):
+| Variante | Operaciones | R neto validación | Intervalo 95 % | R bruto 2016-2026 |
+|---|---|---|---|---|
+| D5 | 3.562 | -0,049 | -0,095 a -0,003 | +0,033 |
+| D10 | 6.908 | -0,043 | -0,080 a -0,005 | +0,036 |
+| D20 | 11.134 | -0,062 | -0,095 a -0,029 | +0,025 |
+El veredicto no cambia (ningún límite inferior supera 0), pero la frase «elegir los N mejores entre solo 60 valores EMPEORA» era
+un artefacto del error: bien calculado, queda igual que el resto de variantes (ventaja bruta de unos +0,03 R que los costes se comen).
+
 ## Limitaciones
 - Deslizamiento de 2 céntimos supuesto, no medido (lo medirán los rellenos reales de Alpaca paper).
 - Entrada al cierre de la vela de disparo; en vivo el relleno llega unos segundos después.

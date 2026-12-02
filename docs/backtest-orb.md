@@ -70,4 +70,6 @@ el conteo de sesiones, decisión de Ivan.
 - Un día del fixture del repo reproduce la entrada, la parada, el objetivo y las acciones que valida `forward/test_runner.py`.
 
 ## Cambios posteriores
-(ninguno)
+- 2-dic-2026 (error de implementación, no cambio de criterio): en D5/D10/D20 el simulador elegía los N de mayor volumen
+  relativo ENTRE LAS OPERACIONES QUE YA HABÍAN DISPARADO, no entre todas las acciones del día (era lo que pedía la intención de
+  estas variantes). Recalculado bien (`docs/backtest-orb-resultados.md`, sección «Corrección de D»): sigue sin cumplir ninguna.
