@@ -3,17 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>dawsontradingbot</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23167a8c'/%3E%3Cpath d='M3 11l3-4 3 2 4-5' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
 </head>
 <body>
-<header>
-  <h1>dawsontradingbot</h1>
+<a class="skip" href="#app">Saltar al contenido</a>
+<header class="top" id="top">
+  <h1 class="brand"><a id="brand" href="#" aria-label="dawsontradingbot, volver al inicio">dawsontradingbot</a></h1>
   <span id="mode" class="mode"></span>
-  <span class="meta num" id="meta"></span>
+  <span id="vigia" class="vigia"></span>
+  <button id="palette-open" type="button" class="kbd-btn" aria-haspopup="dialog">Ir a <kbd id="kbd">Ctrl K</kbd></button>
 </header>
-<div class="shell"><nav id="nav" aria-label="Pasos del flujo"></nav><main id="app"><section><div class="skeleton"></div></section></main></div>
-<script src="/static/app.js" defer></script>
+<div id="conn" class="conn" hidden></div>
+<div class="shell">
+  <nav id="nav" aria-label="Secciones"></nav>
+  <main id="app" tabindex="-1"><section aria-busy="true" aria-label="Cargando"><div class="skeleton"></div><div class="skeleton short"></div></section></main>
+</div>
+<footer id="foot" class="foot"></footer>
+<dialog id="palette" aria-labelledby="pal-title">
+  <h2 id="pal-title" class="sr-only">Ir a</h2>
+  <input id="pal-q" type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Buscar vista o valor" placeholder="Ir a una vista o filtrar por valor" autocomplete="off" spellcheck="false">
+  <ul id="pal-list" role="listbox" aria-label="Resultados"></ul>
+  <p class="pal-hint">Flechas para moverte, Intro para ir, Esc para cerrar. Solo navega: no abre ni cambia operaciones.</p>
+</dialog>
+<p id="live" class="sr-only" role="status" aria-live="polite"></p>
 </body>
 </html>

@@ -49,7 +49,7 @@ def state():
     cfg.pop("sec_user_agent", None)  # holds a name and email; the page has no use for it
     home = os.path.expanduser("~")
     shown = os.path.abspath(TRADER_DIR)
-    return {"files": doc, "server_time": time.time(), "heartbeat_max_age": HEARTBEAT_MAX_AGE, "dir": ("~" + shown[len(home):]) if shown.startswith(home + os.sep) else shown}
+    return {"files": doc, "server_time": time.time(), "heartbeat_max_age": HEARTBEAT_MAX_AGE, "paths": FILES, "dir": ("~" + shown[len(home):]) if shown.startswith(home + os.sep) else shown}
 
 
 class Handler(BaseHTTPRequestHandler):

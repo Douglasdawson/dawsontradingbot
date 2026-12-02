@@ -86,8 +86,9 @@ class Panel(unittest.TestCase):
         code, ctype, body = get(self.port, "/api/state")
         doc = json.loads(body)
         self.assertEqual((code, ctype), (200, "application/json"))
-        self.assertEqual(set(doc), {"files", "server_time", "dir", "heartbeat_max_age"})
+        self.assertEqual(set(doc), {"files", "server_time", "dir", "heartbeat_max_age", "paths"})
         self.assertEqual(doc["heartbeat_max_age"], P.HEARTBEAT_MAX_AGE)
+        self.assertEqual(doc["paths"]["risk"], "state/risk.json")
         self.assertIsNone(doc["files"]["journal"])
         self.assertEqual(doc["files"]["config"]["data"], {"budget": 5000})   # the contact line never leaves the server
 
