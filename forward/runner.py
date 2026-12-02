@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import broker as B  # noqa: E402
+import notify as N  # noqa: E402
 
 
 def _load(folder, name):
@@ -100,7 +101,7 @@ def write_journal(root, rows):
 # ---------------------------------------------------------------- the chain
 
 def _run(script, *args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("ALPACA_", "PANEL_", "HC_"))}   # skills never see secrets
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ALPACA_", "PANEL_", "HC_", "TELEGRAM_"))}   # skills never see secrets
     try:
         p = subprocess.run([sys.executable, SKILL[script]] + [str(a) for a in args],
                            capture_output=True, text=True, cwd=ROOT, timeout=300, env=env)
@@ -575,10 +576,15 @@ def daemon(args):
     while True:
         alerts = []
         try:
-            tick(E.to_eastern(E.utc_now()), read_symbols(args.symbols), args.config, args.home, log=print, broker=broker)
+            now_et = E.to_eastern(E.utc_now())
+            rows = tick(now_et, read_symbols(args.symbols), args.config, args.home, log=print, broker=broker)
             err = None
             with open(os.path.join(args.home, "watch.json"), encoding="utf-8") as fh:
                 alerts = json.load(fh).get("alerts") or []
+            try:                            # telegram must never be able to fail a pass
+                N.after_tick(rows, alerts, now_et, E.utc_now(), E.session(now_et.date()), args.home, log=print)
+            except Exception as e:
+                print("notify failed: %s" % type(e).__name__, flush=True)
         except Exception as e:          # the loop must outlive any one bad pass
             err = "%s: %s" % (type(e).__name__, e)
             print("tick failed:", err, flush=True)
