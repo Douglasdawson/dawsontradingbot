@@ -114,15 +114,17 @@ function viewToday(f, now) {
     const [h, d, r] = symbolLine(sym, rows.find((x) => x.date === today && x.symbol === sym), w);
     return '<li class="line"><span class="sym">' + esc(sym) + '</span><span class="what"><b>' + esc(h) + "</b>" + (d ? "<span>" + esc(d) + "</span>" : "") + '</span><span class="fig num">' + esc(r) + "</span></li>";
   }).join("");
-  const bk = w && w.broker ? (w.broker.ok ? '<p class="note">Alpaca paper conectada' + (w.broker.equity != null ? ", cuenta de " + usd(w.broker.equity, 0) : "") + ". Las órdenes se envían solas a la cuenta de prueba.</p>" : '<p class="banner warn" role="status"><b>Alpaca paper desactivada:</b> ' + esc(w.broker.error) + ". Se sigue anotando solo en simulado.</p>") : "";
+  const bk = w && w.broker && w.broker.fatal ? '<p class="banner bad" role="alert"><b>La cuenta de Alpaca no es paper:</b> el vigía no toca nada en ella. ' + esc(w.broker.error) + "</p>" : w && w.broker ? (w.broker.ok ? '<p class="note">Alpaca paper conectada' + (w.broker.equity != null ? ", cuenta de " + usd(w.broker.equity, 0) : "") + ". Las órdenes se envían solas a la cuenta de prueba.</p>" : '<p class="banner warn" role="status"><b>Alpaca paper desactivada:</b> ' + esc(w.broker.error) + ". Se sigue anotando solo en simulado.</p>") : "";
   return headline(f, now) + bk + lastDay + (list ? '<ul class="rows">' + list + "</ul>" : empty("Sin valores todavía", "El vigía aún no ha publicado qué valores mira.")) + progress(rows) + fresh(f, "watch") + fresh(f, "heartbeat");
 }
 
 function brokerRows(b) {
   if (!b) return "";
-  if (b.error && !b.id) return "<dt>Alpaca paper</dt><dd>No se envió la orden: " + esc(b.error) + "</dd>";
+  if (b.skipped) return "<dt>Alpaca paper</dt><dd>No se espejó: " + esc(b.skipped) + "</dd>";
+  if (b.error && !b.id) return "<dt>Alpaca paper</dt><dd>No se envió la orden tras " + esc(b.attempts || 1) + " intento(s): " + esc(b.error) + "</dd>";
+  if (!b.id && b.cid) return "<dt>Alpaca paper</dt><dd>Orden preparada, todavía sin enviar" + (b.attempts ? " (" + esc(b.attempts) + " intento(s))" : "") + "</dd>";
   const k = (t, v) => "<dt>" + t + "</dt><dd>" + v + "</dd>";
-  return k("Alpaca paper", "orden " + esc(ST[b.status] || b.status || "enviada") + (b.last_error ? ' <span class="note">(' + esc(b.last_error) + ")</span>" : "")) +
+  return k("Alpaca paper", "orden " + esc(ST[b.status] || b.status || "enviada") + (b.last_error ? ' <span class="note">(' + esc(b.last_error) + ")</span>" : "") + (b.reconcile_pending ? ' <span class="note">(pendiente de conciliar con el broker)</span>' : "")) +
     (b.fill_price != null ? k("Entrada real", usd(b.fill_price) + (b.slippage != null ? " (" + sg(b.slippage) + " $ frente a la simulada)" : "")) : "") +
     (b.exit_price != null ? k("Salida real", usd(b.exit_price) + " · " + (EXIT[b.exit_reason] || "")) : "") +
     (b.R != null ? k("Resultado real", sg(b.R) + " R · " + sg(b.pnl) + " $") : "");
@@ -139,7 +141,7 @@ function rowHtml(r) {
       "<dt>Plan</dt><dd>Stop " + usd(r.stop) + " (mitad del rango) · objetivo " + usd(r.target) + " (2 veces el riesgo) · " + esc(r.shares) + " acciones · pérdida máx. " + usd(r.max_loss) + "</dd>" +
       (tm ? "<dt>Time Machine</dt><dd>" + pct(tm.p_target, 0) + " objetivo primero, " + pct(tm.p_stop, 0) + " stop primero, " + pct(tm.p_neither, 0) + " ninguno (" + nf(tm.replays, 0) + " simulaciones con las últimas " + esc(tm.pool_sessions) + " sesiones)</dd>" : "") +
       (h ? "<dt>Mismo patrón en el pasado</dt><dd>" + esc(h.triggered) + " veces en " + esc(h.sessions) + " sesiones; R medio " + sg(h.avg_R, 3) + "</dd>" : "") +
-      (r.R != null ? "<dt>Cómo acabó</dt><dd>" + esc(OUT[r.outcome] || "") + ", salida a " + usd(r.exit_price) + "</dd>" : "") + brokerRows(r.broker) + "</dl>";
+      (r.R != null ? "<dt>Cómo acabó</dt><dd>" + esc(OUT[r.outcome] || "") + ", salida a " + usd(r.exit_price) + "</dd>" : "") + brokerRows(r.broker) + (r.run && r.run.code ? "<dt>Versión del código</dt><dd><code>" + esc(r.run.code) + "</code></dd>" : "") + "</dl>";
   } else det = '<p class="note">' + esc(r.reason || "") + "</p>";
   return '<li' + (r.status === "no_trade" ? ' class="quiet"' : "") + '><details class="line" data-id="' + esc(id) + '"' + (openRows.has(id) ? " open" : "") + '><summary data-fid="d:' + esc(id) + '"><span class="sym">' + esc(r.symbol) + '<span class="day num">' + esc(r.date.slice(5).replace("-", "/")) + '</span></span><span class="what"><b>' + esc(head) + "</b>" + (sub ? "<span>" + sub + "</span>" : "") + '</span><span class="fig num">' + esc(fig) + "</span></summary>" + det + "</details></li>";
 }
@@ -209,6 +211,7 @@ function viewRules(f) {
   const G = [["Rango de apertura", "Máximo y mínimo de los primeros 15 minutos de la sesión."], ["Rotura", "Una vela de 5 minutos que cierra por encima del máximo del rango."], ["Stop", "Precio al que se abandona la operación para limitar la pérdida."], ["Objetivo", "Precio al que se recoge el beneficio: el doble del riesgo."], ["R", "Unidad de medida: 1 R es lo arriesgado en la operación. +2 R es haber ganado el doble."], ["Time Machine", "Simulación con velas reales pasadas del mismo valor. Es una estimación, no una predicción."], ["Simulado", "No se envía ninguna orden a ningún bróker y no se cuentan comisiones ni deslizamiento."]];
   return "<h2>Cómo funciona</h2>" + '<p class="banner">Herramienta de prueba con cuenta paper. No es asesoramiento financiero.</p><ol class="steps">' + steps.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ol>" +
     "<h3>Límites de riesgo</h3>" + limitsTable(f) +
+    (f.watch && f.watch.data.code ? '<p class="note">Versión del código del vigía: <code>' + esc(f.watch.data.code) + "</code>. Cada operación anota la que la creó.</p>" : "") +
     "<h3>Palabras que salen en el panel</h3>" + '<dl class="gloss">' + G.map(([k, v]) => "<dt>" + k + "</dt><dd>" + v + "</dd>").join("") + "</dl>";
 }
 
