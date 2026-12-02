@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Forward test of the day-trader flow on a fixed list of tickers (simulated, no broker).
+"""Forward test of the day-trader flow on a fixed list of tickers (simulated; optionally mirrored to Alpaca PAPER).
 
 Every trading day, for each ticker: watch the opening-range breakout, and on a trigger run
 the same chain a person would (exit plan -> Time Machine -> sizing -> risk check), write one
 row per (date, ticker) to trader/journal.jsonl with the Time Machine's prediction, and after
-the close settle the trade against the real 5-minute bars. Nothing is ever sent to a broker.
+the close settle the trade against the real 5-minute bars. Orders go to Alpaca's paper endpoint
+only when FORWARD_EXECUTE=alpaca-paper and both keys are set (see broker.py); otherwise nothing is sent.
 
     python3 forward/runner.py daemon            # loop every 60 s (what the container runs)
     python3 forward/runner.py tick --now "2026-10-19 10:16" --offline DIR   # one pass, for tests
@@ -25,6 +26,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import broker as B  # noqa: E402
 
 
 def _load(folder, name):
@@ -219,7 +222,29 @@ def write_watch(root, doc):
     os.replace(tmp, os.path.join(root, "watch.json"))
 
 
-def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
+def send(broker, day, sym, root, log):
+    """Mirror a PASSed order to the paper broker. Never raises: the simulated row stands either way."""
+    try:
+        order = _json(os.path.join(root, "days", day.isoformat(), sym, "orders.json"))["orders"][0]
+        return broker.submit(order, day.isoformat(), sym)
+    except (B.BrokerError, OSError, ValueError, KeyError, IndexError) as e:
+        log("%s broker submit: %s" % (sym, e))
+        return {"error": str(e)[:200]}
+
+
+def real_result(b, row, rec):
+    """Broker facts -> the journal's real-trade fields (R and $ from the real fill, like the simulated ones)."""
+    b = dict(b, **rec)
+    fill, out, risk = rec.get("fill_price"), rec.get("exit_price"), None
+    if fill is not None:
+        b["slippage"] = round(fill - row["entry"], 4)
+        risk = fill - row["stop"]
+    if fill is not None and out is not None and risk and risk > 0:
+        b["R"], b["pnl"] = round((out - fill) / risk, 2), round((out - fill) * (rec.get("fill_qty") or 0), 2)
+    return b
+
+
+def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
     cfg = E.read_config(cfg_path)
     now_utc = E.eastern_to_utc(now_et)
     day = now_et.date()
@@ -232,6 +257,12 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
     today_real = E.to_eastern(E.utc_now()).date() if not offline else day
     seen = {}
     before = cutoff = None
+    bk = None
+    if broker:
+        bk = dict(broker.check(), mode="paper")
+        if not bk["ok"]:
+            log("broker disabled this pass: %s" % bk["error"])
+            broker = None
 
     if sess:
         before = datetime.datetime.combine(day, E.parse_hhmm(cfg["no_entries_before"], "no_entries_before"))
@@ -249,7 +280,10 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
                 res = None
                 seen[sym] = {"status": "no-data", "reason": str(e)}
             if res and res["status"] == "triggered":
-                rows[(day.isoformat(), sym)] = chain(sym, day, res, cfg_path, cfg, now_utc, root, offline)
+                row = chain(sym, day, res, cfg_path, cfg, now_utc, root, offline)
+                if broker and row["status"] == "open":
+                    row["broker"] = send(broker, day, sym, root, log)
+                rows[(day.isoformat(), sym)] = row
                 changed = True
             elif res and res["status"] == "expired":
                 rows[(day.isoformat(), sym)] = {"date": day.isoformat(), "symbol": sym, "status": "no_trade",
@@ -261,6 +295,16 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
                 changed = True
 
     for (d, sym), row in sorted(rows.items()):
+        b = row.get("broker") or {}
+        if (broker and row["status"] == "open" and b.get("id") and not b.get("flattened_at") and d == day.isoformat()
+                and now_et >= datetime.datetime.combine(day, E.parse_hhmm(row["until"], "until"))):
+            try:                                  # flat-by: cancel the bracket legs and close what is left
+                broker.flatten(sym)
+                rows[(d, sym)] = row = dict(row, broker=dict(b, flattened_at=E.iso(now_utc)))
+            except B.BrokerError as e:
+                log("%s broker flatten: %s" % (sym, e))
+                rows[(d, sym)] = row = dict(row, broker=dict(b, last_error=str(e)[:200]))
+            changed = True
         if row["status"] != "open":
             continue
         rd = datetime.date.fromisoformat(d)
@@ -274,6 +318,13 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
             upd = None
         if upd is None and rd < day:
             upd = {"status": "settled", "outcome": "no_data", "R": None, "pnl": None}
+        b = row.get("broker") or {}
+        if upd and broker and b.get("id"):
+            try:
+                upd["broker"] = real_result(b, row, broker.reconcile(b["id"], sym, d))
+            except B.BrokerError as e:
+                log("%s broker reconcile: %s" % (sym, e))
+                upd["broker"] = dict(b, last_error=str(e)[:200])
         if upd:
             rows[(d, sym)] = dict(row, settled_at=E.iso(now_utc), **upd)
             changed = True
@@ -286,7 +337,7 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
         "next_open": None if sess and now_et < datetime.datetime.combine(day, sess[0]) else E.next_open(day),
         "opens": E.hm(sess[0]) if sess else None, "closes": E.hm(sess[1]) if sess else None,
         "entries_from": E.hm(before.time()) if before else None, "entries_until": E.hm(cutoff.time()) if cutoff else None,
-        "symbols": seen})
+        "broker": bk, "symbols": seen})
     return rows
 
 
@@ -298,9 +349,11 @@ def heartbeat(root, ticks, err):
 
 def daemon(args):
     ticks, err = 0, None
+    broker = B.from_env()
+    print("paper broker: %s" % ("ON (Alpaca paper)" if broker else "off (simulated only)"), flush=True)
     while True:
         try:
-            tick(E.to_eastern(E.utc_now()), read_symbols(args.symbols), args.config, args.home, log=print)
+            tick(E.to_eastern(E.utc_now()), read_symbols(args.symbols), args.config, args.home, log=print, broker=broker)
             err = None
         except Exception as e:          # the loop must outlive any one bad pass
             err = "%s: %s" % (type(e).__name__, e)
@@ -323,7 +376,7 @@ def main(argv=None):
         daemon(a)
         return 0
     now = E.to_eastern(E.parse_now(a.now)) if a.now else E.to_eastern(E.utc_now())
-    rows = tick(now, read_symbols(a.symbols), a.config, a.home, a.offline)
+    rows = tick(now, read_symbols(a.symbols), a.config, a.home, a.offline, broker=B.from_env())
     for (d, s), r in sorted(rows.items()):
         print(d, s, r["status"], r.get("reason") or "")
     return 0

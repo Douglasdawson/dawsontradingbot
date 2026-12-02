@@ -367,7 +367,20 @@ function viewToday(f, now) {
     const [h, d, r] = symbolLine(sym, rows.find((x) => x.date === today && x.symbol === sym), w, today);
     return '<li class="line"><span class="sym">' + esc(sym) + '</span><span class="what"><b>' + esc(h) + "</b>" + (d ? "<span>" + esc(d) + "</span>" : "") + '</span><span class="fig num">' + esc(r) + "</span></li>";
   }).join("");
-  return headline(w, f.heartbeat, now) + lastDay + '<ul class="rows">' + list + "</ul>" + progress(rows);
+  const bk = w && w.broker ? (w.broker.ok ? '<p class="note">Alpaca paper conectada' + (w.broker.equity != null ? ", cuenta de " + usd(w.broker.equity, 0) : "") + '. Las órdenes se envían solas a la cuenta de prueba.</p>' : '<p class="alert" role="alert"><b>Alpaca paper desactivada:</b> ' + esc(w.broker.error) + ". Se sigue anotando solo en simulado.</p>") : "";
+  return headline(w, f.heartbeat, now) + bk + lastDay + '<ul class="rows">' + list + "</ul>" + progress(rows);
+}
+
+const ST = { filled: "ejecutada", accepted: "aceptada", new: "aceptada", pending_new: "aceptada", partially_filled: "ejecutada en parte", canceled: "cancelada", rejected: "rechazada", expired: "caducada" };
+const EXIT = { target: "objetivo", stop: "stop", close: "cierre a la hora límite" };
+function brokerRows(b) {
+  if (!b) return "";
+  if (b.error && !b.id) return "<dt>Alpaca paper</dt><dd>No se envió la orden: " + esc(b.error) + "</dd>";
+  const k = (t, v) => "<dt>" + t + "</dt><dd>" + v + "</dd>";
+  return k("Alpaca paper", "orden " + esc(ST[b.status] || b.status || "enviada") + (b.last_error ? ' <span class="note">(' + esc(b.last_error) + ")</span>" : "")) +
+    (b.fill_price != null ? k("Entrada real", usd(b.fill_price) + (b.slippage != null ? " (" + sg(b.slippage) + " $ frente a la simulada)" : "")) : "") +
+    (b.exit_price != null ? k("Salida real", usd(b.exit_price) + " · " + (EXIT[b.exit_reason] || "")) : "") +
+    (b.R != null ? k("Resultado real", sg(b.R) + " R · " + sg(b.pnl) + " $") : "");
 }
 
 function rowHtml(r) {
@@ -381,7 +394,7 @@ function rowHtml(r) {
       "<dt>Plan</dt><dd>Stop " + usd(r.stop) + " (mitad del rango) · objetivo " + usd(r.target) + " (2 veces el riesgo) · " + r.shares + " acciones · pérdida máx. " + usd(r.max_loss) + "</dd>" +
       (tm ? "<dt>Time Machine</dt><dd>" + pct(tm.p_target, 0) + " objetivo primero, " + pct(tm.p_stop, 0) + " stop primero, " + pct(tm.p_neither, 0) + " ninguno (" + nf(tm.replays, 0) + " simulaciones con las últimas " + tm.pool_sessions + " sesiones)</dd>" : "") +
       (h ? "<dt>Mismo patrón en el pasado</dt><dd>" + h.triggered + " veces en " + h.sessions + " sesiones; R medio " + sg(h.avg_R, 3) + "</dd>" : "") +
-      (r.R != null ? "<dt>Cómo acabó</dt><dd>" + esc(OUT[r.outcome] || "") + ", salida a " + usd(r.exit_price) + "</dd>" : "") + "</dl>";
+      (r.R != null ? "<dt>Cómo acabó</dt><dd>" + esc(OUT[r.outcome] || "") + ", salida a " + usd(r.exit_price) + "</dd>" : "") + brokerRows(r.broker) + "</dl>";
   } else det = "<p class=\"note\">" + esc(r.reason || "") + "</p>";
   return '<details class="line" data-id="' + esc(id) + '"' + (openRows.has(id) ? " open" : "") + '><summary><span class="sym">' + esc(r.symbol) + '<span class="day num">' + esc(r.date.slice(5).replace("-", "/")) + '</span></span><span class="what"><b>' + esc(head) + "</b>" + (sub ? "<span>" + sub + "</span>" : "") + '</span><span class="fig num">' + esc(fig) + "</span></summary>" + det + "</details>";
 }
@@ -400,9 +413,11 @@ function viewHistory(f) {
   let cum = 0; const pts = done.slice().reverse().map((r) => (cum += r.R));
   const W = 560, H = 110, lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), y = (v) => H - 8 - ((v - lo) / (hi - lo || 1)) * (H - 16);
   const curve = pts.length > 1 ? '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" style="overflow:visible" role="img" aria-label="Ganancia acumulada en R: ' + nf(cum) + " tras " + pts.length + ' operaciones"><line x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '" stroke="var(--line)"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="' + pts.map((v, i) => (6 + (i * (W - 12)) / (pts.length - 1)) + "," + y(v)).join(" ") + '"/></svg>' : "";
+  const both = done.filter((r) => r.broker && r.broker.R != null), av = (g) => both.reduce((s, r) => s + g(r), 0) / both.length;
+  const bro = both.length ? "<h3>Simulado frente a Alpaca paper</h3><dl class=\"num\"><dt>Operaciones con orden real</dt><dd>" + both.length + "</dd><dt>R medio: simulado / real</dt><dd>" + sg(av((r) => r.R), 2) + " / " + sg(av((r) => r.broker.R), 2) + "</dd><dt>Resultado: simulado / real</dt><dd>" + sg(both.reduce((s, r) => s + r.pnl, 0)) + " $ / " + sg(both.reduce((s, r) => s + r.broker.pnl, 0)) + " $</dd><dt>Deslizamiento medio de entrada</dt><dd>" + sg(av((r) => r.broker.slippage || 0), 3) + " $</dd></dl>" : "";
   const sum = done.length ? "<dl class=\"num\"><dt>Operaciones liquidadas</dt><dd>" + done.length + "</dd><dt>Objetivo / stop / cierre</dt><dd>" + cnt("target") + " / " + cnt("stop") + " / " + cnt("close") + "</dd><dt>Resultado acumulado</dt><dd>" + sg(cum) + " R · " + sg(done.reduce((s, r) => s + (r.pnl || 0), 0)) + " $</dd></dl>" : '<p class="note">Aún no hay operaciones liquidadas con estos filtros.</p>';
   return "<h2>Historial</h2>" + '<div class="filters">' + seg("Valor", "sym", [["all", "Todos"]].concat(syms.map((s) => [s, s]))) + seg("Mostrar", "kind", [["all", "Todo"], ["trade", "Operaciones"], ["none", "Sin señal"]]) + seg("Periodo", "period", [["all", "Todo"], ["7", "7 sesiones"]]) + "</div>" +
-    '<div class="cols"><div>' + sum + (done.length ? '<p class="note">1 R es lo que se arriesgaba en cada operación (la distancia hasta el stop). Simulado, sin comisiones ni deslizamiento.</p>' : "") + "</div>" + (curve ? "<div>" + curve + "</div>" : "") + "</div>" +
+    '<div class="cols"><div>' + sum + bro + (done.length ? '<p class="note">1 R es lo que se arriesgaba en cada operación (la distancia hasta el stop). Simulado, sin comisiones ni deslizamiento.</p>' : "") + "</div>" + (curve ? "<div>" + curve + "</div>" : "") + "</div>" +
     '<ul class="rows">' + (rows.map(rowHtml).join("") || '<li class="line"><span class="what"><b>Nada con estos filtros</b></span></li>') + "</ul>";
 }
 
