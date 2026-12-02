@@ -17,12 +17,15 @@ other skills' CLIs, so their behaviour is the original's.
 
 import argparse
 import datetime
+import glob
+import hashlib
 import importlib.util
 import json
 import os
 import subprocess
 import sys
 import time
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -43,6 +46,10 @@ SKILL = {k: os.path.join(ROOT, f, k_file) for k, (f, k_file) in {
     "size": ("trader-budget", "size.py"), "risk": ("trader-risk", "check.py")}.items()}
 OPEN_MIN = 9 * 60 + 30
 HEARTBEAT_MAX_AGE = 600
+STALE_MIN = 6            # a trigger found later than this after its bar closed is journaled but never mirrored
+SEND_TRIES = 5           # submit attempts per order (the client id makes them idempotent)
+RECONCILE_TRIES = 20     # reconcile attempts after the settle
+SWEEP_LEAD = 2           # minutes before the bell when the account is swept
 
 
 def home():
@@ -62,13 +69,20 @@ def journal_path(root):
 
 
 def read_journal(root):
+    """One bad line must not blind the watcher: it is set aside in journal.corrupt and skipped."""
     rows = {}
     try:
         with open(journal_path(root), encoding="utf-8") as fh:
             for line in fh:
-                if line.strip():
+                if not line.strip():
+                    continue
+                try:
                     r = json.loads(line)
                     rows[(r["date"], r["symbol"])] = r
+                except (ValueError, KeyError, TypeError):
+                    print("journal: skipped a bad line, kept in journal.corrupt", flush=True)
+                    with open(os.path.join(root, "journal.corrupt"), "a", encoding="utf-8") as bad:
+                        bad.write(line if line.endswith("\n") else line + "\n")
     except FileNotFoundError:
         pass
     return rows
@@ -86,8 +100,12 @@ def write_journal(root, rows):
 # ---------------------------------------------------------------- the chain
 
 def _run(script, *args):
-    p = subprocess.run([sys.executable, SKILL[script]] + [str(a) for a in args],
-                       capture_output=True, text=True, cwd=ROOT, timeout=300)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ALPACA_", "PANEL_", "HC_"))}   # skills never see secrets
+    try:
+        p = subprocess.run([sys.executable, SKILL[script]] + [str(a) for a in args],
+                           capture_output=True, text=True, cwd=ROOT, timeout=300, env=env)
+    except subprocess.TimeoutExpired:
+        return 124, "%s: timed out after 300 s" % script
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
@@ -97,11 +115,11 @@ def _json(path):
 
 
 def until_for(day, flat_by):
-    """The replay/settle end: the flat-by time, or the early close. -> ('HH:MM', last_slot)."""
+    """The replay/settle end: the flat-by time, or five minutes before an early close. -> ('HH:MM', last_slot)."""
     close = E.session(day)[1]
     close_min = close.hour * 60 + close.minute
     h, m = (int(x) for x in flat_by.split(":"))
-    end = min(h * 60 + m, close_min)
+    end = min(h * 60 + m, close_min - 5)       # an early close (13:00) flattens at 12:55, never at the bell
     return "%02d:%02d" % divmod(end, 60), (end - OPEN_MIN) // 5 - 1
 
 
@@ -222,14 +240,67 @@ def write_watch(root, doc):
     os.replace(tmp, os.path.join(root, "watch.json"))
 
 
-def send(broker, day, sym, root, log):
-    """Mirror a PASSed order to the paper broker. Never raises: the simulated row stands either way."""
+_CODE = None
+
+
+def code_fingerprint():
+    """Short hash of the files that decide a trade, so every journal row says which code produced it."""
+    global _CODE
+    if _CODE is None:
+        h = hashlib.sha256()
+        files = glob.glob(os.path.join(HERE, "*.py")) + list(SKILL.values()) + [os.path.join(ROOT, "trader-entry", "entry.py")]
+        for f in sorted(set(files)):
+            if os.path.basename(f).startswith("test_"):
+                continue
+            h.update(os.path.relpath(f, ROOT).encode())
+            with open(f, "rb") as fh:
+                h.update(fh.read())
+        _CODE = h.hexdigest()[:12]
+    return _CODE
+
+
+def provenance(cfg_path, symbols):
     try:
-        order = _json(os.path.join(root, "days", day.isoformat(), sym, "orders.json"))["orders"][0]
-        return broker.submit(order, day.isoformat(), sym)
-    except (B.BrokerError, OSError, ValueError, KeyError, IndexError) as e:
-        log("%s broker submit: %s" % (sym, e))
-        return {"error": str(e)[:200]}
+        with open(cfg_path, "rb") as fh:
+            cfg = hashlib.sha256(fh.read()).hexdigest()[:12]
+    except OSError:
+        cfg = None
+    return {"code": code_fingerprint(), "cfg": cfg, "symbols": list(symbols)}
+
+
+def daily_block(rows, day, new, cfg_path):
+    """The day limits across symbols (the risk skill sizes each order alone). -> reason, or '' when it fits."""
+    try:
+        lim = _json(cfg_path)
+    except (OSError, ValueError):
+        return ""
+    today = [r for (d, _), r in rows.items() if d == day.isoformat() and r.get("status") in ("open", "settled")]
+    cap = lim.get("max_trades_per_day")
+    if cap is not None and len(today) >= cap:
+        return "daily limit: %d trades already today (max %s)" % (len(today), cap)
+    cap = lim.get("max_daily_loss_usd")
+    risk = sum(float(r.get("max_loss") or 0) for r in today) + float(new.get("max_loss") or 0)
+    if cap is not None and risk > cap + 1e-9:
+        return "daily limit: risk %.2f would pass the %.2f day limit" % (risk, cap)
+    return ""
+
+
+def mirror(broker, day, sym, root, log, prev, fresh):
+    """Send the paper order; when the trigger is stale only look the order up (it may exist already, e.g. a
+    POST whose answer was lost). Never raises. -> the journal row's broker dict."""
+    cid = B.cid_of(day.isoformat(), sym)
+    out = {"cid": cid, "attempts": (prev or {}).get("attempts", 0) + 1}
+    try:
+        if fresh:
+            order = _json(os.path.join(root, "days", day.isoformat(), sym, "orders.json"))["orders"][0]
+            out.update(broker.submit(order, day.isoformat(), sym))
+        else:
+            found = broker.find(cid)
+            out.update(B.summary(found, cid) if found else {"skipped": "late: the order never reached the broker"})
+    except Exception as e:                  # the simulated row stands whatever the broker does
+        log("%s broker %s: %s" % (sym, "submit" if fresh else "lookup", e))
+        out["error"] = str(e)[:200]
+    return out
 
 
 def real_result(b, row, rec):
@@ -244,67 +315,189 @@ def real_result(b, row, rec):
     return b
 
 
+def reconcile_row(broker, b, row, d, sym, log):
+    """What really happened with a row's paper order. Marks reconcile_pending until the exit is known. -> broker dict."""
+    b = dict(b)
+    tries = b.get("reconcile_tries", 0) + 1
+    try:
+        oid = b.get("id")
+        if not oid:
+            found = broker.find(b["cid"])
+            if not found:
+                return dict(b, status="none", reconcile_pending=False)       # it never reached the broker
+            b.update(B.summary(found, b["cid"]))
+            oid = b["id"]
+        rec = broker.reconcile(oid, sym, d)
+    except Exception as e:
+        log("%s broker reconcile: %s" % (sym, e))
+        return dict(b, last_error=str(e)[:200], reconcile_pending=True, reconcile_tries=tries)
+    b = real_result(b, row, rec)
+    done = not rec.get("fill_qty") or rec.get("exit_price") is not None
+    b.pop("last_error", None)
+    b.update(reconcile_pending=not done, reconcile_tries=tries)
+    return b
+
+
+def flatten_due(rows, broker, now_et, now_utc, log):
+    """Flat-by: cancel the bracket legs and close the position of every open mirrored row whose time has come.
+    Needs the client id, not the broker's id: a lost answer must not leave a position behind. -> changed."""
+    changed = False
+    for key, row in sorted(rows.items()):
+        b = row.get("broker") or {}
+        if row["status"] != "open" or b.get("flattened_at") or not (b.get("id") or b.get("cid")) or b.get("skipped"):
+            continue
+        d, sym = key
+        at = datetime.datetime.combine(datetime.date.fromisoformat(d), E.parse_hhmm(row["until"], "until"))
+        if now_et < at:
+            continue
+        try:
+            broker.flatten(sym)
+            nb = {k: v for k, v in b.items() if k != "last_error"}
+            nb["flattened_at"] = E.iso(now_utc)
+        except Exception as e:
+            log("%s broker flatten: %s" % (sym, e))
+            nb = dict(b, last_error=str(e)[:200])
+        rows[key] = dict(row, broker=nb)
+        changed = True
+    return changed
+
+
+def sweep_due(broker, bk, now_et, now_utc, sess, day, log):
+    """Safety net: shortly before the bell (and until 30 min after, and before the open) nothing may be left
+    in the account. Whatever is there is closed and reported in bk["leftover"]."""
+    if not (broker and sess):
+        return
+    open_at, close = datetime.datetime.combine(day, sess[0]), datetime.datetime.combine(day, sess[1])
+    lead = datetime.timedelta(minutes=SWEEP_LEAD)
+    if not (open_at - datetime.timedelta(minutes=30) <= now_et < open_at or close - lead <= now_et < close + datetime.timedelta(minutes=30)):
+        return
+    try:
+        left = broker.positions()
+        if left:
+            n = broker.sweep()
+            bk["leftover"] = {"at": E.iso(now_utc), "positions": left, "closed": n}
+            log("sweep: %d position(s) were still open: %s" % (len(left), left))
+    except Exception as e:
+        bk["sweep_error"] = str(e)[:200]
+        log("sweep failed: %s" % e)
+
+
+def alerts_of(rows, bk, day):
+    """What should wake someone up: plain sentences, empty when all is well."""
+    out = []
+    if bk and not bk.get("ok"):
+        out.append("paper broker not ready: %s" % bk.get("error"))
+    if bk and bk.get("leftover"):
+        out.append("positions were left open at the bell: %s" % bk["leftover"]["positions"])
+    if bk and bk.get("sweep_error"):
+        out.append("end-of-day sweep failed: %s" % bk["sweep_error"])
+    recent = (day - datetime.timedelta(days=2)).isoformat()
+    for (d, sym), r in sorted(rows.items()):
+        b = r.get("broker") or {}
+        if d < recent:
+            continue
+        if r["status"] == "open" and b.get("error") and not b.get("id") and b.get("attempts", 0) >= SEND_TRIES:
+            out.append("%s: paper order not sent after %d tries (%s)" % (sym, b["attempts"], b["error"]))
+        if r["status"] == "open" and b.get("last_error"):
+            out.append("%s: flatten failed (%s)" % (sym, b["last_error"]))
+        if r["status"] == "settled" and b.get("reconcile_pending") and b.get("reconcile_tries", 0) >= RECONCILE_TRIES:
+            out.append("%s %s: could not read the real fills" % (d, sym))
+    return out
+
+
 def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
     cfg = E.read_config(cfg_path)
     now_utc = E.eastern_to_utc(now_et)
     day = now_et.date()
+    today = day.isoformat()
     rows = read_journal(root)
-    stray = [k for k, v in rows.items() if v["symbol"] not in symbols and v["status"] == "no_trade"]  # junk from an old symbols.txt parse
-    for k in stray:
+    stray = [k for k, v in rows.items() if v["symbol"] not in symbols and v["status"] == "no_trade"] if symbols else []
+    for k in stray:                          # junk from an old symbols.txt parse
         del rows[k]
     changed = bool(stray)
     sess = E.session(day)
     today_real = E.to_eastern(E.utc_now()).date() if not offline else day
     seen = {}
     before = cutoff = None
-    bk = None
+    bk, can_send = None, False
     if broker:
         bk = dict(broker.check(), mode="paper")
-        if not bk["ok"]:
-            log("broker disabled this pass: %s" % bk["error"])
+        if bk.get("fatal"):                  # an account answered and it is not a paper one: touch nothing
+            log("broker disabled: %s" % bk["error"])
             broker = None
+        else:
+            can_send = bk["ok"]
+            if not can_send:                 # transient or blocked: no new orders, but flatten/reconcile still run
+                log("broker not ready this pass (no new orders): %s" % bk["error"])
+    prov = provenance(cfg_path, symbols)
+
+    if broker:
+        changed |= flatten_due(rows, broker, now_et, now_utc, log)      # first: it is time critical and needs no Yahoo
+        sweep_due(broker, bk, now_et, now_utc, sess, day, log)
+    if broker and can_send:                  # an order whose answer was lost is retried (idempotent) or adopted
+        for key, row in sorted(rows.items()):
+            b = row.get("broker") or {}
+            if (row["status"] != "open" or not b.get("cid") or b.get("id") or b.get("skipped")
+                    or b.get("attempts", 0) >= SEND_TRIES):
+                continue
+            d, sym = key
+            rd = datetime.date.fromisoformat(d)
+            late = (now_et - datetime.datetime.combine(rd, E.parse_hhmm(row["entry_time"], "entry"))).total_seconds() / 60
+            rows[key] = dict(row, broker=mirror(broker, rd, sym, root, log, b, rd == day and late <= STALE_MIN))
+            changed = True
 
     if sess:
         before = datetime.datetime.combine(day, E.parse_hhmm(cfg["no_entries_before"], "no_entries_before"))
         cutoff = E.early_cutoff(day, E.parse_hhmm(cfg["no_entries_after"], "no_entries_after"),
                                 datetime.datetime.combine(day, sess[1]))
         for sym in symbols:
-            if (day.isoformat(), sym) in rows or now_et < before:
+            key = (today, sym)
+            if key in rows or now_et < before:
                 continue
             try:
-                chart = E.get_chart(sym, "5m", day, offline, today_real)
-                res = E.evaluate(chart, now_utc, cfg=cfg)
-                seen[sym] = {k: res.get(k) for k in ("status", "reason", "level", "last", "opening_range")}
-            except E.EntryError as e:
-                log("%s: %s" % (sym, e))
-                res = None
-                seen[sym] = {"status": "no-data", "reason": str(e)}
-            if res and res["status"] == "triggered":
-                row = chain(sym, day, res, cfg_path, cfg, now_utc, root, offline)
-                if broker and row["status"] == "open":
-                    row["broker"] = send(broker, day, sym, root, log)
-                rows[(day.isoformat(), sym)] = row
-                changed = True
-            elif res and res["status"] == "expired":
-                rows[(day.isoformat(), sym)] = {"date": day.isoformat(), "symbol": sym, "status": "no_trade",
-                                                "reason": res["reason"], "decided_at": E.iso(now_utc)}
-                changed = True
-            elif now_et >= datetime.datetime.combine(day, sess[1]) and not res:
-                rows[(day.isoformat(), sym)] = {"date": day.isoformat(), "symbol": sym, "status": "no_trade",
-                                                "reason": "no data from Yahoo", "decided_at": E.iso(now_utc)}
-                changed = True
+                try:
+                    chart = E.get_chart(sym, "5m", day, offline, today_real)
+                    res = E.evaluate(chart, now_utc, cfg=cfg)
+                    seen[sym] = {k: res.get(k) for k in ("status", "reason", "level", "last", "opening_range")}
+                except E.EntryError as e:
+                    log("%s: %s" % (sym, e))
+                    res = None
+                    seen[sym] = {"status": "no-data", "reason": str(e)}
+                if res and res["status"] == "triggered":
+                    row = chain(sym, day, res, cfg_path, cfg, now_utc, root, offline)
+                    row["run"] = prov
+                    if row["status"] == "open":
+                        why = daily_block(rows, day, row, cfg_path)
+                        if why:
+                            row.update(status="blocked", reason="risk: " + why)
+                    if row["status"] == "open" and broker:
+                        late = (now_et - datetime.datetime.combine(day, E.parse_hhmm(res["trigger"]["close_time"], "entry"))).total_seconds() / 60
+                        if late > STALE_MIN:  # found after a restart or a Yahoo gap: a stale price must not become a market order
+                            row["broker"] = {"skipped": "late trigger: found %d min after its bar closed, not mirrored" % late}
+                        else:
+                            row["broker"] = {"cid": B.cid_of(today, sym), "attempts": 0}
+                            rows[key] = row
+                            write_journal(root, rows)           # the row exists before the order does
+                            if can_send:
+                                row["broker"] = mirror(broker, day, sym, root, log, row["broker"], True)
+                            else:
+                                row["broker"]["error"] = "broker not ready: %s" % bk["error"]
+                    rows[key] = row
+                    changed = True
+                elif res and res["status"] == "expired":
+                    rows[key] = {"date": today, "symbol": sym, "status": "no_trade", "reason": res["reason"],
+                                 "decided_at": E.iso(now_utc)}
+                    changed = True
+                elif now_et >= datetime.datetime.combine(day, sess[1]) and not res:
+                    rows[key] = {"date": today, "symbol": sym, "status": "no_trade", "reason": "no data from Yahoo",
+                                 "decided_at": E.iso(now_utc)}
+                    changed = True
+            except Exception as e:           # one symbol must never stop the others
+                log("%s: unexpected %s: %s" % (sym, type(e).__name__, e))
+                seen[sym] = {"status": "error", "reason": "%s: %s" % (type(e).__name__, str(e)[:160])}
 
+    settled_now = set()
     for (d, sym), row in sorted(rows.items()):
-        b = row.get("broker") or {}
-        if (broker and row["status"] == "open" and b.get("id") and not b.get("flattened_at") and d == day.isoformat()
-                and now_et >= datetime.datetime.combine(day, E.parse_hhmm(row["until"], "until"))):
-            try:                                  # flat-by: cancel the bracket legs and close what is left
-                broker.flatten(sym)
-                rows[(d, sym)] = row = dict(row, broker=dict(b, flattened_at=E.iso(now_utc)))
-            except B.BrokerError as e:
-                log("%s broker flatten: %s" % (sym, e))
-                rows[(d, sym)] = row = dict(row, broker=dict(b, last_error=str(e)[:200]))
-            changed = True
         if row["status"] != "open":
             continue
         rd = datetime.date.fromisoformat(d)
@@ -316,50 +509,85 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
         except E.EntryError as e:
             log("%s %s settle: %s" % (d, sym, e))
             upd = None
+        except Exception as e:
+            log("%s %s settle: unexpected %s: %s" % (d, sym, type(e).__name__, e))
+            upd = None
         if upd is None and rd < day:
             upd = {"status": "settled", "outcome": "no_data", "R": None, "pnl": None}
         b = row.get("broker") or {}
-        if upd and broker and b.get("id"):
-            try:
-                upd["broker"] = real_result(b, row, broker.reconcile(b["id"], sym, d))
-            except B.BrokerError as e:
-                log("%s broker reconcile: %s" % (sym, e))
-                upd["broker"] = dict(b, last_error=str(e)[:200])
+        if upd and (b.get("id") or b.get("cid")) and not b.get("skipped"):
+            if broker:
+                upd["broker"] = reconcile_row(broker, b, row, d, sym, log)
+            else:                            # switched off or refused: the real side is read when the broker is back
+                upd["broker"] = dict(b, reconcile_pending=True)
         if upd:
             rows[(d, sym)] = dict(row, settled_at=E.iso(now_utc), **upd)
+            settled_now.add((d, sym))
             changed = True
+    if broker:                               # a reconcile that could not finish is retried every pass
+        for key, row in sorted(rows.items()):
+            b = row.get("broker") or {}
+            if (key not in settled_now and row["status"] == "settled" and b.get("reconcile_pending")
+                    and b.get("reconcile_tries", 0) < RECONCILE_TRIES):
+                rows[key] = dict(row, broker=reconcile_row(broker, b, row, key[0], key[1], log))
+                changed = True
     if changed:
         write_journal(root, rows)
+    for sym in symbols:                      # every watched symbol shows up, also the ones with a trade today
+        if (today, sym) in rows:             # the journal row wins over this pass's raw "triggered"
+            r = rows[(today, sym)]
+            seen[sym] = {"status": r["status"], "reason": r.get("reason") or ""}
     ok, why = E.trading_day(day)
     write_watch(root, {
-        "at": E.iso(now_utc), "et": now_et.strftime("%Y-%m-%d %H:%M"), "date": day.isoformat(),
+        "at": E.iso(now_utc), "et": now_et.strftime("%Y-%m-%d %H:%M"), "date": today, "code": prov["code"],
         "phase": phase_of(now_et, sess, before, cutoff), "closed_reason": "" if ok else why,
         "next_open": None if sess and now_et < datetime.datetime.combine(day, sess[0]) else E.next_open(day),
         "opens": E.hm(sess[0]) if sess else None, "closes": E.hm(sess[1]) if sess else None,
         "entries_from": E.hm(before.time()) if before else None, "entries_until": E.hm(cutoff.time()) if cutoff else None,
-        "broker": bk, "symbols": seen})
+        "broker": bk, "alerts": alerts_of(rows, bk, day), "symbols": seen})
     return rows
 
 
-def heartbeat(root, ticks, err):
+def heartbeat(root, ticks, err, errors=0):
     os.makedirs(root, exist_ok=True)
-    with open(os.path.join(root, "heartbeat.json"), "w", encoding="utf-8") as fh:
-        json.dump({"at": E.iso(E.utc_now()), "ticks": ticks, "last_error": err}, fh)
+    tmp = os.path.join(root, "heartbeat.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"at": E.iso(E.utc_now()), "ticks": ticks, "last_error": err, "errors": errors}, fh)
+    os.replace(tmp, os.path.join(root, "heartbeat.json"))
+
+
+def ping(url, fail, log=print):
+    """healthchecks.io dead man's switch: a ping every pass, /fail when something needs a human."""
+    if not url:
+        return
+    try:
+        urllib.request.urlopen(url.rstrip("/") + ("/fail" if fail else ""), timeout=10).read()
+    except Exception as e:
+        log("healthchecks ping failed: %s" % e)
 
 
 def daemon(args):
-    ticks, err = 0, None
+    ticks, err, errors = 0, None, 0
     broker = B.from_env()
-    print("paper broker: %s" % ("ON (Alpaca paper)" if broker else "off (simulated only)"), flush=True)
+    hc = os.environ.get("HC_PING_URL")
+    print("paper broker: %s | healthchecks: %s | code %s" % ("ON (Alpaca paper)" if broker else "off (simulated only)",
+                                                           "on" if hc else "off", code_fingerprint()), flush=True)
     while True:
+        alerts = []
         try:
             tick(E.to_eastern(E.utc_now()), read_symbols(args.symbols), args.config, args.home, log=print, broker=broker)
             err = None
+            with open(os.path.join(args.home, "watch.json"), encoding="utf-8") as fh:
+                alerts = json.load(fh).get("alerts") or []
         except Exception as e:          # the loop must outlive any one bad pass
             err = "%s: %s" % (type(e).__name__, e)
             print("tick failed:", err, flush=True)
         ticks += 1
-        heartbeat(args.home, ticks, err)
+        errors = errors + 1 if err else 0
+        heartbeat(args.home, ticks, err, errors)
+        for a in alerts:
+            print("ALERT:", a, flush=True)
+        ping(hc, bool(err or alerts))
         time.sleep(60)
 
 

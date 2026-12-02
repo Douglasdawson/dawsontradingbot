@@ -4,7 +4,11 @@ Safety by construction: the base URL below is fixed to Alpaca's paper endpoint, 
 keys come from the environment, and check() refuses any account whose number does
 not start with "PA" (paper). There is no code path to a live account. Nothing here
 runs unless FORWARD_EXECUTE=alpaca-paper and both keys are set.
+
+The paper account is the bot's alone: sweep() closes every position and cancels every
+order in it, so do not trade by hand in the same paper account.
 """
+import http.client
 import json
 import os
 import time
@@ -43,7 +47,7 @@ class Alpaca:
                 raw, code = r.read(), r.status
         except urllib.error.HTTPError as e:
             raw, code = e.read(), e.code
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:   # IncompleteRead, BadStatusLine...
             raise BrokerError("network: %s" % e)
         try:
             return code, (json.loads(raw) if raw else None)
@@ -59,26 +63,32 @@ class Alpaca:
     # ------------------------------------------------------------ guard
 
     def check(self):
-        """-> {"ok": bool, "equity": float|None, "error": str}. Only a paper, active account passes."""
+        """-> {"ok", "equity", "error", "fatal"}. Only a paper, active account passes. fatal = an account
+        answered and it is not a paper one: nothing may be done with it, not even closing positions.
+        A network or API failure is not fatal (no new orders this pass, but flatten/reconcile still run)."""
         try:
-            a = self._ok("GET", "/v2/account")
+            a = self._ok("GET", "/v2/account") or {}
         except BrokerError as e:
-            return {"ok": False, "equity": None, "error": str(e)}
-        err = ""
+            return {"ok": False, "equity": None, "error": str(e), "fatal": False}
+        err, fatal = "", False
         if not str(a.get("account_number", "")).startswith("PA"):
-            err = "not a paper account"
+            err, fatal = "not a paper account", True
         elif a.get("status") != "ACTIVE":
             err = "account status %s" % a.get("status")
         elif a.get("trading_blocked") or a.get("account_blocked"):
             err = "trading blocked"
-        return {"ok": not err, "equity": float(a["equity"]) if a.get("equity") else None, "error": err}
+        try:
+            equity = float(a["equity"]) if a.get("equity") else None
+        except (TypeError, ValueError):
+            equity = None
+        return {"ok": not err, "equity": equity, "error": err, "fatal": fatal}
 
     # ------------------------------------------------------------ orders
 
     def submit(self, order, day, sym):
         """order = one entry of trader-budget's orders.json (place_stock_order fields).
         Idempotent through client_order_id. -> broker dict for the journal row."""
-        cid = "fwd-%s-%s" % (day, sym)
+        cid = cid_of(day, sym)
         body = {"symbol": order["symbol"], "side": order["side"], "qty": str(order["qty"]), "type": order["type"],
                 "time_in_force": order["time_in_force"], "client_order_id": cid}
         if order["type"] == "limit":
@@ -86,13 +96,36 @@ class Alpaca:
         if order.get("order_class") == "bracket":
             body.update(order_class="bracket", take_profit={"limit_price": order["take_profit_limit_price"]},
                         stop_loss={"stop_price": order["stop_loss_stop_price"]})
-        code, data = self._req("POST", "/v2/orders", body)
-        if code == 422 and "client_order_id" in str((data or {}).get("message", "")):
-            code, data = self._req("GET", "/v2/orders:by_client_order_id", query={"client_order_id": cid})
+        failure = None
+        try:
+            code, data = self._req("POST", "/v2/orders", body)
+            if code >= 300 or not data:
+                failure = BrokerError("POST /v2/orders -> %s %s" % (code, (data or {}).get("message", "")))
+        except BrokerError as e:
+            failure = e
+        if failure:                         # a lost answer or a duplicate: the order may exist already
+            data = self.find(cid)
+            if not data:
+                raise failure
+        return summary(data, cid)
+
+    def find(self, cid):
+        """The order with this client_order_id, or None. -> raw Alpaca order dict."""
+        code, data = self._req("GET", "/v2/orders:by_client_order_id", query={"client_order_id": cid})
+        if code == 404:
+            return None
         if code >= 300 or not data:
-            raise BrokerError("POST /v2/orders -> %s %s" % (code, (data or {}).get("message", "")))
-        return {"id": data["id"], "client_order_id": cid, "status": data.get("status"), "qty": data.get("qty"),
-                "submitted_at": data.get("submitted_at")}
+            raise BrokerError("GET order %s -> %s %s" % (cid, code, (data or {}).get("message", "")))
+        return data
+
+    def positions(self):
+        """Open positions of the account. -> list of {symbol, qty}."""
+        return [{"symbol": x.get("symbol"), "qty": x.get("qty")} for x in self._ok("GET", "/v2/positions") or []]
+
+    def sweep(self):
+        """Last resort before the bell: cancel every open order and close every position. -> positions closed."""
+        data = self._ok("DELETE", "/v2/positions", query={"cancel_orders": "true"})
+        return len(data or [])
 
     def flatten(self, sym):
         """Cancel the symbol's open orders and close its position. -> True when nothing is left to close."""
@@ -120,6 +153,15 @@ class Alpaca:
             if sells:
                 out.update(exit_price=_f(sells[-1]["filled_avg_price"]), exit_reason="close")
         return out
+
+
+def cid_of(day, sym):
+    return "fwd-%s-%s" % (day, sym)
+
+
+def summary(data, cid):
+    return {"id": data["id"], "client_order_id": cid, "status": data.get("status"), "qty": data.get("qty"),
+            "submitted_at": data.get("submitted_at")}
 
 
 def _f(x):

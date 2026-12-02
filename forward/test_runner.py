@@ -86,8 +86,8 @@ class Forward(unittest.TestCase):
         bars = {11: {"h": 100.5, "l": 99.5, "c": 100.2}, 12: {"h": 100.6, "l": 99.6, "c": 100.4}}
         self.assertIsNone(R.settle(row, bars))
 
-    def test_early_close_ends_the_replay_at_the_bell(self):
-        self.assertEqual(R.until_for(datetime.date(2026, 11, 27), "15:55"), ("13:00", 41))
+    def test_early_close_flattens_five_minutes_before_the_bell(self):
+        self.assertEqual(R.until_for(datetime.date(2026, 11, 27), "15:55"), ("12:55", 40))
         self.assertEqual(R.until_for(datetime.date(2026, 10, 19), "15:55"), ("15:55", 76))
 
     def test_tick_drops_no_trade_rows_of_unknown_symbols(self):

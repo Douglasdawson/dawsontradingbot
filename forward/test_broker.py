@@ -66,15 +66,19 @@ class Api(unittest.TestCase):
 
     def test_only_a_paper_active_account_passes(self):
         Fake.routes[("GET", "/v2/account")] = (200, ACCT)
-        self.assertEqual(self.a.check(), {"ok": True, "equity": 100000.0, "error": ""})
-        for bad, why in ((dict(ACCT, account_number="123456789"), "not a paper"), (dict(ACCT, status="ONBOARDING"), "status"),
-                         (dict(ACCT, trading_blocked=True), "blocked")):
+        self.assertEqual(self.a.check(), {"ok": True, "equity": 100000.0, "error": "", "fatal": False})
+        for bad, why, fatal in ((dict(ACCT, account_number="123456789"), "not a paper", True),
+                                (dict(ACCT, status="ONBOARDING"), "status", False), (dict(ACCT, trading_blocked=True), "blocked", False)):
             Fake.routes[("GET", "/v2/account")] = (200, bad)
             c = self.a.check()
             self.assertFalse(c["ok"])
             self.assertIn(why, c["error"])
+            self.assertEqual(c["fatal"], fatal)             # only a live account is untouchable; the rest is "try later"
         Fake.routes[("GET", "/v2/account")] = (401, {"message": "forbidden"})
-        self.assertFalse(self.a.check()["ok"])
+        c = self.a.check()
+        self.assertEqual((c["ok"], c["fatal"]), (False, False))
+        Fake.routes[("GET", "/v2/account")] = (200, None)   # a null body must not crash the pass
+        self.assertEqual((self.a.check()["ok"], self.a.check()["fatal"]), (False, True))
 
     def test_the_base_url_is_paper_and_the_switch_needs_both_keys(self):
         self.assertEqual(B.BASE, "https://paper-api.alpaca.markets")
@@ -94,6 +98,30 @@ class Api(unittest.TestCase):
         Fake.routes[("POST", "/v2/orders")] = (422, {"message": "client_order_id must be unique"})
         Fake.routes[("GET", "/v2/orders:by_client_order_id")] = (200, {"id": "o1", "status": "filled", "qty": "8"})
         self.assertEqual(self.a.submit(ORDER, "2026-10-19", "TSLA")["id"], "o1")
+
+    def test_a_lost_answer_adopts_the_order_that_was_accepted(self):
+        Fake.routes[("POST", "/v2/orders")] = (503, {"message": "upstream"})
+        Fake.routes[("GET", "/v2/orders:by_client_order_id")] = (200, {"id": "o9", "status": "accepted", "qty": "8"})
+        self.assertEqual(self.a.submit(ORDER, "2026-10-19", "TSLA")["id"], "o9")        # the 5xx hid a live order
+        dead = B.Alpaca("k", "s", "http://127.0.0.1:1")                                  # nothing listens: pure network failure
+        with self.assertRaises(B.BrokerError):
+            dead.submit(ORDER, "2026-10-19", "TSLA")
+
+    def test_a_broken_http_answer_is_a_broker_error_not_a_crash(self):
+        import http.client
+        import unittest.mock as mock
+        with mock.patch("urllib.request.urlopen", side_effect=http.client.IncompleteRead(b"")):
+            with self.assertRaises(B.BrokerError):
+                self.a._req("GET", "/v2/account")
+
+    def test_find_positions_and_sweep(self):
+        Fake.routes[("GET", "/v2/orders:by_client_order_id")] = (404, {"message": "order not found"})
+        self.assertIsNone(self.a.find("fwd-x"))
+        Fake.routes[("GET", "/v2/positions")] = (200, [{"symbol": "TSLA", "qty": "8"}])
+        self.assertEqual(self.a.positions(), [{"symbol": "TSLA", "qty": "8"}])
+        Fake.routes[("DELETE", "/v2/positions")] = (207, [{"symbol": "TSLA", "status": 200}])
+        self.assertEqual(self.a.sweep(), 1)
+        self.assertIn("cancel_orders=true", Fake.log[-1][1])
 
     def test_a_rejected_order_raises(self):
         Fake.routes[("POST", "/v2/orders")] = (403, {"message": "insufficient buying power"})
@@ -131,25 +159,44 @@ class Api(unittest.TestCase):
 
 
 class FakeBroker:
-    """Duck-typed stand-in for the runner tests."""
-    def __init__(self, ok=True, fail_submit=False):
-        self.ok, self.fail_submit, self.calls = ok, fail_submit, []
+    """Duck-typed stand-in for the runner tests. Knobs: ok/fatal (check), fail_submit (BrokerError or any
+    exception), exists (an order the broker holds although our POST's answer was lost), reconcile_failures."""
+    def __init__(self, ok=True, fatal=False, fail_submit=None, exists=False, reconcile_failures=0, left=None):
+        self.ok, self.fatal, self.fail_submit, self.exists = ok, fatal, fail_submit, exists
+        self.reconcile_failures, self.left, self.calls = reconcile_failures, left or [], []
 
     def check(self):
-        return {"ok": self.ok, "equity": 100000.0, "error": "" if self.ok else "not a paper account"}
+        return {"ok": self.ok, "equity": 100000.0, "error": "" if self.ok else "not a paper account", "fatal": self.fatal}
 
     def submit(self, order, day, sym):
         self.calls.append(("submit", sym))
         if self.fail_submit:
-            raise B.BrokerError("insufficient buying power")
-        return {"id": "o1", "status": "accepted", "qty": order["qty"]}
+            raise self.fail_submit
+        self.exists = True
+        return {"id": "o1", "client_order_id": "fwd-%s-%s" % (day, sym), "status": "accepted", "qty": order["qty"]}
+
+    def find(self, cid):
+        self.calls.append(("find", cid))
+        return {"id": "o1", "status": "accepted", "qty": "8"} if self.exists else None
 
     def flatten(self, sym):
         self.calls.append(("flatten", sym))
         return True
 
+    def positions(self):
+        self.calls.append(("positions",))
+        return list(self.left)
+
+    def sweep(self):
+        self.calls.append(("sweep",))
+        n, self.left = len(self.left), []
+        return n
+
     def reconcile(self, order_id, sym, day):
         self.calls.append(("reconcile", sym))
+        if self.reconcile_failures:
+            self.reconcile_failures -= 1
+            raise B.BrokerError("503")
         return {"status": "filled", "fill_price": 364.30, "fill_qty": 8.0, "exit_price": 375.90, "exit_reason": "target"}
 
 
@@ -193,18 +240,143 @@ class RunnerWithBroker(unittest.TestCase):
         self.assertEqual(row["broker"]["pnl"], 92.8)
 
     def test_a_broker_failure_keeps_the_simulated_trade(self):
-        row = self.tick("2026-10-19 10:16", FakeBroker(fail_submit=True))
+        row = self.tick("2026-10-19 10:16", FakeBroker(fail_submit=B.BrokerError("insufficient buying power")))
         self.assertEqual(row["status"], "open")
         self.assertIn("insufficient", row["broker"]["error"])
         self.assertNotIn("id", row["broker"])
+        self.assertEqual(row["broker"]["cid"], "fwd-2026-10-19-TSLA")
 
     def test_a_non_paper_account_disables_the_broker(self):
-        b = FakeBroker(ok=False)
+        b = FakeBroker(ok=False, fatal=True)
         self.assertNotIn("broker", self.tick("2026-10-19 10:16", b))
         self.assertEqual(b.calls, [])
         with open(os.path.join(self.home, "watch.json")) as fh:
             w = json.load(fh)
         self.assertFalse(w["broker"]["ok"])
+
+    def after(self, now, b):
+        return R.tick(datetime.datetime.strptime(now, "%Y-%m-%d %H:%M"), R.read_symbols(self.syms), CFG, self.home,
+                      self.off, log=lambda *_: None, broker=b)
+
+    def watch(self):
+        with open(os.path.join(self.home, "watch.json")) as fh:
+            return json.load(fh)
+
+    def test_a_lost_post_answer_is_adopted_on_the_next_pass_and_flattened_by_symbol(self):
+        b = FakeBroker(fail_submit=B.BrokerError("network: timed out"))
+        row = self.tick("2026-10-19 10:16", b)
+        self.assertEqual((row["status"], row["broker"]["attempts"]), ("open", 1))
+        self.assertNotIn("id", row["broker"])
+        b.fail_submit, b.exists = None, True                       # the order had been accepted after all
+        row = self.tick("2026-10-19 10:18", b)                     # still fresh: retried, idempotent by client id
+        self.assertEqual(row["broker"]["id"], "o1")
+        b2 = FakeBroker(fail_submit=B.BrokerError("network: timed out"))
+        self.tearDownHome()
+        self.tick("2026-10-19 10:16", b2)
+        self.tick("2026-10-19 15:55", b2)                          # never got an id, still flattened by symbol
+        self.assertIn(("flatten", "TSLA"), b2.calls)
+
+    def tearDownHome(self):
+        shutil.rmtree(self.home, True)
+
+    def test_a_stale_trigger_is_journaled_but_never_sent(self):
+        b = FakeBroker()
+        row = self.tick("2026-10-19 11:40", b)                     # the 10:15 breakout, found 85 minutes late
+        self.assertEqual(row["status"], "open")
+        self.assertIn("late trigger", row["broker"]["skipped"])
+        self.assertNotIn(("submit", "TSLA"), b.calls)
+        self.tick("2026-10-19 15:56", b)
+        self.assertNotIn(("flatten", "TSLA"), b.calls)             # nothing was ever sent, nothing to flatten
+
+    def test_the_row_is_on_disk_before_the_order_goes_out(self):
+        seen = {}
+
+        class Peek(FakeBroker):
+            def submit(inner, order, day, sym):
+                seen.update({k: v for k, v in R.read_journal(self.home).items()})
+                return super().submit(order, day, sym)
+        self.tick("2026-10-19 10:16", Peek())
+        row = seen[("2026-10-19", "TSLA")]
+        self.assertEqual(row["broker"], {"cid": "fwd-2026-10-19-TSLA", "attempts": 0})
+
+    def test_a_transient_check_failure_blocks_new_orders_but_not_the_flatten(self):
+        b = FakeBroker()
+        self.tick("2026-10-19 10:16", b)
+        b.ok = False                                               # API down at flat-by
+        row = self.tick("2026-10-19 15:55", b)
+        self.assertIn("flattened_at", row["broker"])
+        self.assertFalse(self.watch()["broker"]["ok"])
+        self.assertTrue(any("not ready" in a for a in self.watch()["alerts"]))
+
+    def test_no_new_order_while_the_broker_is_not_ready_then_it_is_retried(self):
+        b = FakeBroker(ok=False)
+        row = self.tick("2026-10-19 10:16", b)
+        self.assertIn("not ready", row["broker"]["error"])
+        self.assertNotIn(("submit", "TSLA"), b.calls)
+        b.ok = True
+        row = self.tick("2026-10-19 10:19", b)
+        self.assertEqual(row["broker"]["id"], "o1")
+
+    def test_the_account_is_swept_before_the_bell_and_the_leftover_is_reported(self):
+        b = FakeBroker(left=[{"symbol": "NVDA", "qty": "3"}])
+        self.tick("2026-10-19 15:50", b)
+        self.assertNotIn(("sweep",), b.calls)
+        self.tick("2026-10-19 15:58", b)
+        self.assertIn(("sweep",), b.calls)
+        self.assertEqual(self.watch()["broker"]["leftover"]["positions"], [{"symbol": "NVDA", "qty": "3"}])
+        self.assertTrue(any("left open" in a for a in self.watch()["alerts"]))
+
+    def test_a_reconcile_that_fails_is_retried_until_it_reads_the_exit(self):
+        b = FakeBroker(reconcile_failures=2)
+        self.tick("2026-10-19 10:16", b)
+        self.tick("2026-10-19 15:55", b)
+        row = R.tick(datetime.datetime(2026, 10, 20, 10, 0), R.read_symbols(self.syms), CFG, self.home, self.off,
+                     log=lambda *_: None, broker=b)[("2026-10-19", "TSLA")]
+        self.assertEqual((row["status"], row["broker"]["reconcile_pending"]), ("settled", True))
+        row = R.tick(datetime.datetime(2026, 10, 20, 10, 1), R.read_symbols(self.syms), CFG, self.home, self.off,
+                     log=lambda *_: None, broker=b)[("2026-10-19", "TSLA")]
+        self.assertTrue(row["broker"]["reconcile_pending"])
+        row = R.tick(datetime.datetime(2026, 10, 20, 10, 2), R.read_symbols(self.syms), CFG, self.home, self.off,
+                     log=lambda *_: None, broker=b)[("2026-10-19", "TSLA")]
+        self.assertFalse(row["broker"]["reconcile_pending"])
+        self.assertEqual((row["broker"]["exit_reason"], row["broker"]["R"]), ("target", 1.94))
+
+    def test_an_unexpected_error_in_one_symbol_does_not_stop_the_pass(self):
+        orig = R.chain
+        R.chain = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+        self.addCleanup(setattr, R, "chain", orig)
+        rows = self.after("2026-10-19 10:16", None)
+        self.assertEqual(rows, {})
+        self.assertEqual(self.watch()["symbols"]["TSLA"]["status"], "error")
+
+    def test_every_row_says_which_code_and_config_made_it(self):
+        row = self.tick("2026-10-19 10:16", None)
+        self.assertEqual(sorted(row["run"]), ["cfg", "code", "symbols"])
+        self.assertEqual(len(row["run"]["code"]), 12)
+
+    def test_the_day_limits_hold_across_symbols(self):
+        cfg = os.path.join(self.tmp, "cfg.json")
+        with open(CFG) as fh:
+            c = json.load(fh)
+        c["max_trades_per_day"] = 0
+        with open(cfg, "w") as fh:
+            json.dump(c, fh)
+        row = R.tick(datetime.datetime(2026, 10, 19, 10, 16), ["TSLA"], cfg, self.home, self.off, log=lambda *_: None)[("2026-10-19", "TSLA")]
+        self.assertEqual(row["status"], "blocked")
+        self.assertIn("daily limit", row["reason"])
+
+    def test_a_bad_journal_line_is_set_aside_not_fatal(self):
+        os.makedirs(self.home)
+        with open(os.path.join(self.home, "journal.jsonl"), "w") as fh:
+            fh.write('{"date": "2026-10-16", "symbol": "TSLA", "status": "no_trade"}\nnot json\n')
+        rows = R.read_journal(self.home)
+        self.assertEqual(list(rows), [("2026-10-16", "TSLA")])
+        with open(os.path.join(self.home, "journal.corrupt")) as fh:
+            self.assertEqual(fh.read(), "not json\n")
+
+    def test_the_watch_file_lists_every_symbol_also_one_with_a_trade(self):
+        self.tick("2026-10-19 10:16", None)
+        self.assertEqual(self.watch()["symbols"]["TSLA"]["status"], "open")
 
 
 if __name__ == "__main__":

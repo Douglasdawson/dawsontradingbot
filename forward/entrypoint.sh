@@ -11,7 +11,15 @@ RUNNER=$!
 python3 /app/panel/panel.py --dir "$TRADER_HOME" --host 0.0.0.0 --port 80 --require-heartbeat &
 PANEL=$!
 trap 'kill $RUNNER $PANEL 2>/dev/null' TERM INT
-while kill -0 "$RUNNER" 2>/dev/null && kill -0 "$PANEL" 2>/dev/null; do sleep 5; done
-echo "a process exited; stopping" >&2
+# A runner that is alive but wedged (no heartbeat for 10 min, after a 200 s grace) is as dead as one that exited.
+UP=0
+while kill -0 "$RUNNER" 2>/dev/null && kill -0 "$PANEL" 2>/dev/null; do
+  sleep 5; UP=$((UP + 5))
+  if [ "$UP" -gt 200 ] && [ -z "$(find "$TRADER_HOME/heartbeat.json" -mmin -10 2>/dev/null)" ]; then
+    echo "runner heartbeat is older than 10 min; restarting the container" >&2
+    break
+  fi
+done
+echo "a process exited or hung; stopping" >&2
 kill "$RUNNER" "$PANEL" 2>/dev/null || true
 exit 1
