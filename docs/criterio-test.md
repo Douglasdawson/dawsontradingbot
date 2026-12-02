@@ -3,7 +3,7 @@
 Written on 2026-12-02, before the first session with the Alpaca paper mirror ON. Not to be edited after the fact.
 
 ## What the test can and cannot show
-About 25 to 30 effective trades fit in 10 sessions with 5 symbols. That cannot prove profitability. It validates the
+About 25 to 30 effective trades fit in 10 sessions with the original 5 symbols (the watchlist became 10 on 2026-12-02, before the first mirrored session: TSLA NVDA META GOOGL ORCL JPM XOM COST AMD NFLX; the trade cap of 5 per day still applies). That cannot prove profitability. It validates the
 pipeline, measures simulated vs real execution and calibrates the Time Machine. Real money is not an outcome.
 
 ## Success (10 sessions counted from 2026-12-02)

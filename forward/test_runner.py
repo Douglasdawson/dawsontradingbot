@@ -98,7 +98,10 @@ class Forward(unittest.TestCase):
             self.assertEqual(list(R.read_journal(root)), [("2026-10-19", "TSLA")])
 
     def test_symbols_file_ignores_comments(self):
-        self.assertEqual(R.read_symbols(), ["TSLA", "NVDA", "ORCL", "GOOGL", "META"])
+        syms = R.read_symbols()
+        self.assertEqual(len(syms), 10)                          # the comment line adds no tickers
+        self.assertEqual(len(set(syms)), 10)
+        self.assertTrue(all(s.isalpha() and s.isupper() and len(s) <= 5 for s in syms), syms)
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
             fh.write("# a comment with words\nTSLA nvda  # trailing note\n")
         self.assertEqual(R.read_symbols(fh.name), ["TSLA", "NVDA"])

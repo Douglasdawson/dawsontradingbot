@@ -1,2 +1,2 @@
-# the forward-test watchlist (GOOGL = Alphabet class A)
-TSLA NVDA ORCL GOOGL META
+# the forward-test watchlist (GOOGL = Alphabet class A). 10 liquid names across sectors, set 2026-12-02 before the first mirrored session
+TSLA NVDA META GOOGL ORCL JPM XOM COST AMD NFLX
