@@ -224,7 +224,10 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print):
     now_utc = E.eastern_to_utc(now_et)
     day = now_et.date()
     rows = read_journal(root)
-    changed = False
+    stray = [k for k, v in rows.items() if v["symbol"] not in symbols and v["status"] == "no_trade"]  # junk from an old symbols.txt parse
+    for k in stray:
+        del rows[k]
+    changed = bool(stray)
     sess = E.session(day)
     today_real = E.to_eastern(E.utc_now()).date() if not offline else day
     seen = {}

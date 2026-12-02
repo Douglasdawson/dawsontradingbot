@@ -90,6 +90,13 @@ class Forward(unittest.TestCase):
         self.assertEqual(R.until_for(datetime.date(2026, 11, 27), "15:55"), ("13:00", 41))
         self.assertEqual(R.until_for(datetime.date(2026, 10, 19), "15:55"), ("15:55", 76))
 
+    def test_tick_drops_no_trade_rows_of_unknown_symbols(self):
+        with tempfile.TemporaryDirectory() as root:
+            R.write_journal(root, {("2026-10-19", "THE"): {"date": "2026-10-19", "symbol": "THE", "status": "no_trade"},
+                                   ("2026-10-19", "TSLA"): {"date": "2026-10-19", "symbol": "TSLA", "status": "no_trade"}})
+            R.tick(datetime.datetime(2026, 10, 17, 11, 0), ["TSLA"], os.path.join(R.HERE, "config.json"), root, offline=FIX, log=lambda *a: None)
+            self.assertEqual(list(R.read_journal(root)), [("2026-10-19", "TSLA")])
+
     def test_symbols_file_ignores_comments(self):
         self.assertEqual(R.read_symbols(), ["TSLA", "NVDA", "ORCL", "GOOGL", "META"])
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
