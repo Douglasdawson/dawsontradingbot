@@ -86,15 +86,27 @@ disparo). Positivo = peor para el bot. Fuente: el diario del bot, campo `slippag
 | 4-dic | -8,04 $ | -16,90 $ | -8,86 $ |
 | Total | +157,09 $ | +121,80 $ | -35,29 $ |
 
-La diferencia total (35 $) es mayor que el coste al entrar (27 $) porque en las salidas también hay diferencias; no se ha
-desglosado operación por operación.
+La diferencia total (35 $) es mayor que el coste al entrar (27 $) porque en las salidas también hay diferencias (8 $). El
+desglose operación por operación está en `docs/autopsia-sesiones.md`.
 
 ## 4. Incidencia en el cierre de las 15:55
-En 2 de las 3 sesiones (3 posiciones: COST y NVDA el 3-dic, XOM el 4-dic) el cierre a la hora de salida dio de Alpaca
-`403 insufficient qty available`: las acciones aún estaban retenidas por las órdenes de salida que se estaban cancelando
-(causa probable, no verificada). En los tres casos se cerraron al siguiente intento, a las 15:56, y la cuenta quedó
-plana. El bot avisó por Telegram. Arreglarlo (esperar más o reintentar dentro de `broker.flatten`) toca `forward/` y solo se
-hace con orden expresa del dueño del proyecto.
+Corregido el 5 de diciembre: la primera versión decía "2 de las 3 sesiones (3 posiciones)". Pasa en las 3 sesiones y en las 5
+posiciones que seguían abiertas a las 15:55.
+
+| Día | Valor | Venta real | Tarde |
+|---|---|---|---|
+| 2-dic | TSLA | 15:56:41 | 101 s |
+| 2-dic | ORCL | 15:56:39 | 99 s |
+| 3-dic | COST | 15:56:43 | 103 s |
+| 3-dic | NVDA | 15:56:46 | 107 s |
+| 4-dic | XOM | 15:56:16 | 76 s |
+
+El bot cancela las dos órdenes de salida y 1 s después intenta vender. La orden de objetivo tarda de 12 a 21 s en cancelarse,
+así que Alpaca rechaza la venta (`403 insufficient qty available`, registrado los días 3 y 4; del día 2 no queda el aviso, pero
+las horas son las mismas) y el bot no reintenta hasta la pasada siguiente. Durante ese minuto la posición está abierta sin
+parada. La cuenta quedó plana los tres días. Arreglarlo (esperar a que se cancelen las órdenes o reintentar dentro de
+`broker.flatten`) toca `forward/` y solo se hace con orden expresa del dueño del proyecto. Detalle por operación en
+`docs/autopsia-sesiones.md`.
 
 ## 5. Qué NO se puede concluir
 - 3 sesiones y 12 operaciones: el deslizamiento medio tiene mucho margen de error (va de a favor a casi 1 $ por acción).

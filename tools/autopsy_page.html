@@ -1,0 +1,319 @@
+<title>Autopsia del bot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one report column; each day is a section, each trade a sheet with its chart on top and the chain of steps below, read backwards. */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --ink: #16202b; --ink-2: #56616f; --line: #dbe1e8; --band: #e9edf2;
+  --series: #257de0; --good: #0aac23; --good-ink: #006c10; --bad: #dc3c3d; --bad-ink: #b3282a; --warn: #b77700;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151a; --surface: #191d23; --ink: #e8ecf0; --ink-2: #9aa5b1; --line: #2b323b; --band: #232a32;
+  --series: #338ced; --good: #0aac23; --good-ink: #3fc956; --bad: #dc3c3d; --bad-ink: #f08586; --warn: #fbb315; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11151a; --surface: #191d23; --ink: #e8ecf0; --ink-2: #9aa5b1; --line: #2b323b; --band: #232a32;
+  --series: #338ced; --good: #0aac23; --good-ink: #3fc956; --bad: #dc3c3d; --bad-ink: #f08586; --warn: #fbb315; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 940px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: 30px; line-height: 1.15; }
+h2 { font-size: 22px; line-height: 1.2; }
+h3 { font-size: 17px; }
+p { margin: 0; max-width: 68ch; }
+a { color: var(--series); }
+.muted { color: var(--ink-2); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.stack-lg { display: flex; flex-direction: column; gap: 20px; }
+header.top .lede { font-size: 17px; }
+nav.days { display: flex; flex-wrap: wrap; gap: 8px; }
+nav.days a { text-decoration: none; color: var(--ink); border: 1px solid var(--line); background: var(--surface);
+  padding: 6px 12px; border-radius: 6px; font-size: 14px; }
+nav.days a:hover, nav.days a:focus-visible { border-color: var(--series); outline: none; }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0; border-top: 1px solid var(--line); }
+.facts div { padding: 12px 12px 12px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.facts dt { font-size: 13px; color: var(--ink-2); }
+.facts dd { margin: 2px 0 0; font: 500 19px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+dl { margin: 0; }
+
+.bridge { width: 100%; border-collapse: collapse; }
+.bridge td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.bridge td:nth-child(2) { text-align: right; white-space: nowrap; }
+.bridge td:nth-child(3) { width: 38%; }
+.bridge tr.total td { font-weight: 600; border-bottom: 0; }
+.bar { height: 10px; border-radius: 4px; min-width: 2px; }
+.bar.neg { background: var(--bad); } .bar.pos { background: var(--good); }
+.scroll { overflow-x: auto; }
+
+.finding { padding: 14px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.tag { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2); }
+
+section.day > .head { display: flex; flex-direction: column; gap: 8px; padding-top: 20px; border-top: 2px solid var(--ink); }
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sheet .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.sheet .title h3 { font-family: var(--mono); font-weight: 500; }
+.res { font: 500 15px var(--mono); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; }
+.res i { font-style: normal; font-size: 11px; }
+.res.up i { color: var(--good-ink); } .res.down i { color: var(--bad-ink); } .res.flat i { color: var(--ink-2); }
+.plot { position: relative; overflow-x: auto; }
+.plot svg { display: block; width: 100%; min-width: 600px; height: auto; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); font: 12px/1.4 var(--mono);
+  padding: 6px 8px; border-radius: 4px; white-space: nowrap; z-index: 2; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sw { width: 14px; height: 0; border-top: 2px solid var(--series); display: inline-block; }
+.sw.stop { border-top: 2px dashed var(--bad); } .sw.target { border-top: 2px dashed var(--good); }
+.sw.level { border-top: 1px dashed var(--ink-2); } .sw.box { height: 10px; border: 0; background: var(--band); }
+details { border-top: 1px solid var(--line); padding-top: 10px; }
+summary { cursor: pointer; font-weight: 500; }
+summary:focus-visible { outline: 2px solid var(--series); outline-offset: 3px; }
+ol.chain { margin: 12px 0 0; padding-left: 26px; display: flex; flex-direction: column; gap: 12px; }
+ol.chain li::marker { font-family: var(--mono); color: var(--ink-2); }
+ol.chain b { font-weight: 600; }
+.chk { display: block; font-size: 13px; margin-top: 3px; }
+.chk.ok { color: var(--good-ink); } .chk.no { color: var(--bad-ink); font-weight: 500; }
+ul.quiet { margin: 0; padding-left: 20px; columns: 2 300px; column-gap: 32px; font-size: 14px; }
+ul.quiet li { break-inside: avoid; margin-bottom: 4px; }
+footer { color: var(--ink-2); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<main id="app"></main>
+
+<script>
+const D = /*DATA*/null;
+const N = D.notes || {};
+const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const num = (x, d = 2) => { const s = Math.abs(x).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); return (x < 0 ? '-' : '') + s.join(','); };
+const sgn = (x, d = 2) => (x > 0 ? '+' : '') + num(x, d);
+const usd = (x) => x == null ? '-' : sgn(x) + ' $';
+const price = (x) => num(x) + ' $';
+const pct = (r) => r == null ? '-' : (r > 0 ? '+' : '') + Math.round(r * 100) + ' %';
+const share = (x) => Math.round(x * 100) + ' %';
+const cents = (x) => Math.abs(x) < 1 ? num(Math.abs(x) * 100, 0) + ' céntimos' : num(Math.abs(x)) + ' $';
+const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const dayName = (d) => { const [y, m, dd] = d.split('-').map(Number); return DAYS[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()] + ' ' + dd + ' de ' + MONTHS[m - 1]; };
+const moneyHtml = (x) => `<span class="res ${x > 0.005 ? 'up' : x < -0.005 ? 'down' : 'flat'}"><i aria-hidden="true">${x > 0.005 ? '▲' : x < -0.005 ? '▼' : '■'}</i>${usd(x)}</span>`;
+const OUT = {target: 'objetivo', stop: 'parada', close: 'cierre de las 15:55'};
+const slotOf = (hms) => { const [h, m, s] = hms.split(':').map(Number); return (h * 60 + m + (s || 0) / 60 - 570) / 5; };
+const clock = (slot) => { const t = 570 + Math.round(slot * 5); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+const hm = (hms) => hms ? hms.slice(0, 5) : '-';
+const CHECK = {
+  'opening range = first three Yahoo bars (as served today)': 'El rango guardado coincide con las velas que Yahoo sirve hoy',
+  'stop = range midpoint, rounded down to the cent': 'La parada es la mitad del rango',
+  'target = entry + 2 x risk': 'El objetivo es la entrada más dos veces el riesgo',
+  'signal bar closed above the range high': 'La vela cerró por encima del máximo del rango',
+  'planned loss within the per-trade cap': 'La pérdida planeada cabe en el tope de 50 $',
+  'position within the position cap and the order cap': 'El tamaño cabe en el tope de posición',
+  'entry inside the entry window': 'Entró dentro del horario permitido (09:45 a 15:30)',
+  "simulated result repeats on today's Yahoo bars": 'El simulador da lo mismo con las velas de hoy',
+  'entry gap + exit gap = Alpaca result - simulated result': 'La diferencia con el simulador cuadra al céntimo',
+  "journal's Alpaca result = the orders' own prices": 'El resultado apuntado coincide con las órdenes de Alpaca',
+  'same kind of exit in the simulator and in Alpaca': 'Simulador y Alpaca salieron de la misma forma',
+  'real loss within the per-trade cap': 'La pérdida real cabe en el tope de 50 $',
+  'risk at the real fill within the per-trade cap': 'El riesgo con el precio real de entrada cabe en el tope de 50 $',
+  'flat at the flat-by time (within 30 s)': 'Quedó cerrada a las 15:55',
+};
+const chk = (r, names) => names.map((n) => r.checks.find((c) => c.name === n)).filter(Boolean)
+  .map((c) => `<span class="chk ${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗ No cuadra:'} ${esc(CHECK[c.name] || c.name)}</span>`).join('');
+const resOf = (r) => r.real ? {R: r.real.R, pnl: r.real.pnl} : r.sim ? {R: r.sim.R, pnl: r.sim.pnl} : null;
+const resHtml = (R, pnl, label) => `<span class="res ${pnl > 0.005 ? 'up' : pnl < -0.005 ? 'down' : 'flat'}"><i aria-hidden="true">${pnl > 0.005 ? '▲' : pnl < -0.005 ? '▼' : '■'}</i>${label ? esc(label) + ' ' : ''}${pct(R)} del riesgo (${usd(pnl)})</span>`;
+
+// ---------------------------------------------------------------- charts
+const tip = (host) => { let el = null; return {
+  show(html, x, y) { if (!el) { el = $('<div class="tip"></div>'); host.appendChild(el); } el.hidden = false; el.innerHTML = html;
+    const w = host.scrollWidth, tw = el.offsetWidth; el.style.left = Math.max(0, Math.min(w - tw, x + 12)) + 'px'; el.style.top = Math.max(0, y - 44) + 'px'; },
+  hide() { if (el) el.hidden = true; } }; };
+
+function tradeChart(r) {
+  const W = 720, H = 260, L = 6, Rm = 142, T = 14, B = 24, bars = r.bars;
+  const real = r.real, fill = real ? real.fill : r.entry;
+  let lo = Math.min(...bars.map((b) => b[3]), r.stop), hi = Math.max(...bars.map((b) => b[2]), r.target);
+  const pad = (hi - lo) * 0.05; lo -= pad; hi += pad;
+  const x = (s) => L + (s / 78) * (W - L - Rm), y = (p) => T + (1 - (p - lo) / (hi - lo)) * (H - T - B);
+  const tIn = real ? slotOf(real.times.filled) : r.entry_bar + 1;
+  const ex = real && real.exit ? {t: slotOf(real.exit.time), p: real.exit.price}
+    : r.sim ? {t: slotOf(r.sim.exit_time || '15:55:00'), p: r.sim.exit_price} : null;
+  const res = resOf(r);
+  const path = bars.map((b, i) => (i ? 'L' : 'M') + x(b[0] + 1).toFixed(1) + ' ' + y(b[4]).toFixed(1)).join('');
+  const labels = [{p: r.target, t: 'objetivo ' + num(r.target), c: 'var(--good)'}, {p: r.stop, t: 'parada ' + num(r.stop), c: 'var(--bad)'},
+    {p: r.range.high, t: 'máx. rango ' + num(r.range.high), c: 'var(--ink-2)'}].map((l) => ({...l, y: y(l.p)})).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 13) labels[i].y = labels[i - 1].y + 13;
+  const ticks = [0, 18, 36, 54, 72];
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Precio de ${r.symbol} el ${r.date}, con rango de apertura, entrada, parada, objetivo y salida">
+    <rect x="${x(0)}" y="${y(r.range.high)}" width="${x(3) - x(0)}" height="${Math.max(1, y(r.range.low) - y(r.range.high))}" fill="var(--band)"/>
+    ${ex ? `<rect x="${x(tIn)}" y="${T}" width="${Math.max(1, x(ex.t) - x(tIn))}" height="${H - T - B}" fill="var(--series)" opacity="0.07"/>` : ''}
+    ${ticks.map((s) => `<line x1="${x(s)}" x2="${x(s)}" y1="${H - B}" y2="${H - B + 4}" stroke="var(--line)"/><text x="${x(s)}" y="${H - 6}" font-size="11" fill="var(--ink-2)" text-anchor="${s ? 'middle' : 'start'}" font-family="var(--mono)">${clock(s)}</text>`).join('')}
+    <line x1="${x(0)}" x2="${x(78)}" y1="${H - B}" y2="${H - B}" stroke="var(--line)"/>
+    <line x1="${x(0)}" x2="${x(78)}" y1="${y(r.range.high)}" y2="${y(r.range.high)}" stroke="var(--ink-2)" stroke-width="1" stroke-dasharray="2 4"/>
+    <line x1="${x(0)}" x2="${x(78)}" y1="${y(r.target)}" y2="${y(r.target)}" stroke="var(--good)" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <line x1="${x(0)}" x2="${x(78)}" y1="${y(r.stop)}" y2="${y(r.stop)}" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <path d="${path}" fill="none" stroke="var(--series)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${labels.map((l) => `<line x1="${x(78) + 3}" x2="${x(78) + 9}" y1="${l.y}" y2="${l.y}" stroke="${l.c}" stroke-width="2"/><text x="${x(78) + 13}" y="${l.y + 4}" font-size="11" fill="var(--ink)" font-family="var(--mono)">${l.t}</text>`).join('')}
+    <circle cx="${x(tIn)}" cy="${y(fill)}" r="5.5" fill="${r.status === 'blocked' ? 'var(--surface)' : 'var(--ink)'}" stroke="${r.status === 'blocked' ? 'var(--ink)' : 'var(--surface)'}" stroke-width="2"/>
+    ${ex ? `<circle cx="${x(ex.t)}" cy="${y(ex.p)}" r="5.5" fill="${res.pnl >= 0 ? 'var(--good)' : 'var(--bad)'}" stroke="var(--surface)" stroke-width="2"/>` : ''}
+    <line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--ink-2)" stroke-width="1" visibility="hidden"/>
+    <rect class="hit" x="${x(0)}" y="${T}" width="${x(78) - x(0)}" height="${H - T - B}" fill="transparent"/></svg>`;
+  const box = $(`<div class="plot">${svg}</div>`), t = tip(box), cross = box.querySelector('.cross'), el = box.querySelector('svg');
+  box.querySelector('.hit').addEventListener('pointermove', (e) => {
+    const bb = el.getBoundingClientRect(), k = W / bb.width, px = (e.clientX - bb.left) * k;
+    const s = Math.max(0, Math.min(77, Math.floor(((px - L) / (W - L - Rm)) * 78))), b = bars.find((q) => q[0] === s);
+    if (!b) return t.hide();
+    cross.setAttribute('x1', x(s + 0.5)); cross.setAttribute('x2', x(s + 0.5)); cross.setAttribute('visibility', 'visible');
+    t.show(`${clock(s)} a ${clock(s + 1)}<br>cierre ${num(b[4])} · máx ${num(b[2])} · mín ${num(b[3])}`, (e.clientX - bb.left), y(b[4]) / k);
+  });
+  box.querySelector('.hit').addEventListener('pointerleave', () => { t.hide(); cross.setAttribute('visibility', 'hidden'); });
+  return box;
+}
+
+function dayTimeline(d) {
+  const rows = d.records.filter((r) => r.status !== 'no_trade');
+  if (!rows.length) return null;
+  const W = 720, L = 62, Rm = 96, T = 6, RH = 26, H = T + rows.length * RH + 24, x = (s) => L + (s / 78) * (W - L - Rm);
+  const items = rows.map((r, i) => {
+    const res = resOf(r), cy = T + i * RH + RH / 2, real = r.real;
+    const a = real ? slotOf(real.times.filled) : r.entry_bar + 1;
+    const b = real && real.exit ? slotOf(real.exit.time) : r.sim ? slotOf(r.sim.exit_time || '15:55:00') : a;
+    const name = `<text x="0" y="${cy + 4}" font-size="12" fill="var(--ink)" font-family="var(--mono)">${r.symbol}</text>`;
+    if (r.status === 'blocked') return name + `<circle cx="${x(a)}" cy="${cy}" r="5" fill="var(--surface)" stroke="var(--ink-2)" stroke-width="2"/><text x="${x(a) + 10}" y="${cy + 4}" font-size="11" fill="var(--ink-2)">bloqueada (ya iban 5)</text>`;
+    const w = Math.max(6, x(b) - x(a));
+    return name + `<rect class="g" data-i="${i}" x="${x(a)}" y="${cy - 5}" width="${w}" height="10" rx="4" fill="${res.pnl >= 0 ? 'var(--good)' : 'var(--bad)'}"/>
+      <text x="${x(a) + w + 6}" y="${cy + 4}" font-size="11" fill="var(--ink)" font-family="var(--mono)">${usd(res.pnl)}</text>`;
+  }).join('');
+  const ticks = [0, 18, 36, 54, 72, 78];
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cuándo estuvo abierta cada operación del ${d.date}">
+    ${ticks.map((s) => `<line x1="${x(s)}" x2="${x(s)}" y1="${T}" y2="${H - 20}" stroke="var(--line)"/><text x="${x(s)}" y="${H - 5}" font-size="11" fill="var(--ink-2)" text-anchor="middle" font-family="var(--mono)">${clock(s)}</text>`).join('')}
+    ${items}</svg>`;
+  const box = $(`<div class="plot">${svg}</div>`), t = tip(box), el = box.querySelector('svg');
+  box.querySelectorAll('.g').forEach((g) => {
+    const r = rows[+g.dataset.i], res = resOf(r), real = r.real;
+    g.addEventListener('pointermove', (e) => { const bb = el.getBoundingClientRect();
+      t.show(`${r.symbol}: ${real ? hm(real.times.filled) : r.entry_time} a ${real ? hm(real.exit.time) : hm(r.sim.exit_time || '15:55')}<br>${pct(res.R)} del riesgo (${usd(res.pnl)})`, e.clientX - bb.left, e.clientY - bb.top); });
+    g.addEventListener('pointerleave', () => t.hide());
+  });
+  return box;
+}
+
+// ---------------------------------------------------------------- the chain, from the money back to the first bar
+function story(r) {
+  const res = resOf(r), s = r.signal;
+  const start = `Entró a las ${r.entry_time}, cuando una vela cerró ${cents(s.margin)} por encima del máximo de los primeros 15 minutos.`;
+  if (r.status === 'blocked') return `Dio señal a las ${r.entry_time}, pero ya se habían hecho 5 operaciones ese día y el bot no la envió.`;
+  const how = r.real ? r.real.exit.how : r.sim.outcome;
+  const end = how === 'target' ? `Llegó al objetivo a las ${hm(r.real ? r.real.exit.time : r.sim.exit_time)}.`
+    : how === 'stop' ? `Saltó la parada a las ${hm(r.real ? r.real.exit.time : r.sim.exit_time)}.`
+    : `No tocó ni la parada ni el objetivo y se cerró al final del día.`;
+  return start + ' ' + end;
+}
+
+function chain(r) {
+  const li = [], real = r.real, sim = r.sim, x = real && real.exit, c = D.config;
+  if (r.status === 'blocked') {
+    const h = r.hypothetical;
+    li.push(`<b>Resultado: no se hizo.</b> El bot la bloqueó por el límite de ${c.max_trades_per_day} operaciones al día. ${h ? `Con la misma regla habría acabado en ${OUT[h.outcome]}: ${pct(h.R)} del riesgo (${usd(h.pnl)}). Es un cálculo hipotético, no una operación.` : ''}`);
+  } else {
+    if (real) li.push(`<b>Resultado.</b> En Alpaca: ${pct(real.R)} del riesgo (${usd(real.pnl)}). En el simulador: ${pct(sim.R)} (${usd(sim.pnl)}). La diferencia de ${usd(r.gap.total)} sale ${usd(r.gap.entry)} de la entrada y ${usd(r.gap.exit)} de la salida. Alpaca mide el porcentaje sobre el riesgo del precio real de entrada (${num(real.risk_real)} $) y el simulador sobre el planeado (${num(r.size.max_loss)} $).${chk(r, ['entry gap + exit gap = Alpaca result - simulated result', "journal's Alpaca result = the orders' own prices", 'real loss within the per-trade cap'])}`);
+    else li.push(`<b>Resultado (solo simulado).</b> ${pct(sim.R)} del riesgo (${usd(sim.pnl)}). Ese día el bot aún no enviaba órdenes a Alpaca.`);
+    if (x && x.how === 'close') li.push(`<b>Salida real.</b> Venta a mercado a las ${x.time}, a ${price(x.price)}. Tocaba salir a las ${x.due}. El primer intento fue a las ${x.first_try}: canceló la parada, pero la orden de objetivo tardó en cancelarse (${x.legs_cancelled[x.legs_cancelled.length - 1]}) y Alpaca rechazó la venta. La venta salió en la pasada siguiente, ${num(x.late_s, 0)} segundos tarde, con la posición sin parada mientras tanto. En el primer intento se habría vendido a ${price(x.bid_at_first_try)}: el retraso ${x.retry_cost > 0 ? 'costó' : 'ahorró'} ${num(Math.abs(x.retry_cost))} $.${chk(r, ['flat at the flat-by time (within 30 s)'])}`);
+    else if (x) li.push(`<b>Salida real.</b> Saltó la orden de ${OUT[x.how]} a las ${x.time}. Estaba puesta en ${price(x.order_price)} y se rellenó a ${price(x.price)}${Math.abs(x.past_order) >= 0.005 ? ` (${cents(x.past_order)} ${x.past_order < 0 ? 'peor' : 'mejor'})` : ''}.`);
+    li.push(`<b>Salida según el simulador.</b> ${sim.outcome === 'close' ? `Cierre de la última vela (15:50 a 15:55) a ${price(sim.exit_price)}.` : `Da por tocada la orden de ${OUT[sim.outcome]} a ${price(sim.exit_price)} exactos.`}${chk(r, ['same kind of exit in the simulator and in Alpaca', "simulated result repeats on today's Yahoo bars"])}`);
+    const life = real ? real.life : r.life;
+    if (life) li.push(`<b>Mientras estuvo abierta.</b> ${num(life.minutes, 0)} minutos dentro. Llegó a ir ${num(life.best)} $ por acción a favor (${share(life.to_target)} del camino al objetivo) y ${num(Math.abs(Math.min(0, life.worst)))} $ en contra (${share(Math.max(0, life.to_stop))} del camino a la parada).`);
+    if (real) { const t = real.times, dl = real.delay_s, sp = real.split;
+      li.push(`<b>Entrada real.</b> La vela de la señal cerró a las ${t.bar_close}. El bot la vio a las ${t.decided} (${num(dl.bar_to_decided, 0)} s después), envió la orden a las ${t.submitted} y Alpaca la rellenó a las ${t.filled}: ${num(dl.total, 0)} segundos en total. Precio teórico ${price(r.entry)}, precio real ${price(real.fill)}: ${sgn(real.slippage)} $ por acción.${sp ? ` De eso, ${sgn(sp.delay)} $ es lo que se movió el precio durante la espera, ${sgn(sp.half_spread)} $ es comprar al precio de venta (entre compra y venta había ${num(sp.spread_at_submit)} $), ${sgn(sp.during_fill)} $ se movió mientras se rellenaba y ${sgn(sp.data)} $ es la diferencia entre el cierre de Yahoo y el mercado en ese segundo.` : ''}`); }
+  }
+  li.push(`<b>Control de riesgo.</b> Veredicto: ${esc(r.risk.verdict)}. Pérdida máxima planeada ${num(r.size.max_loss)} $ (tope ${c.max_loss_per_trade_usd} $). Este control mira cada operación sola: contó ${r.risk.saw_today ? r.risk.saw_today.entries_placed : 0} operaciones previas ese día y una caja de ${num(r.risk.cash_after || 0)} $ tras comprar, sin restar las otras posiciones abiertas.${chk(r, ['planned loss within the per-trade cap', 'risk at the real fill within the per-trade cap'])}`);
+  const cap = /position cap/.test(r.size.why || '');
+  li.push(`<b>Tamaño.</b> ${r.shares} acciones, ${num(r.size.value)} $. Lo decidió ${cap ? `el tope de posición (${c.max_position_pct} % de ${num(c.budget, 0)} $)` : `el tope de pérdida de ${c.max_loss_per_trade_usd} $`}.${cap ? ` Solo con el tope de pérdida habrían sido ${r.size.if_only_loss_cap} acciones.` : ''}${chk(r, ['position within the position cap and the order cap'])}`);
+  const tm = r.tm, h = tm.hist;
+  if (tm.p_target != null) li.push(`<b>Máquina del tiempo.</b> Antes de entrar simuló ${num(tm.replays, 0)} finales posibles del día: objetivo primero en el ${num(tm.p_target * 100, 0)} %, parada primero en el ${num(tm.p_stop * 100, 0)} %, ninguno de los dos en el ${num(tm.p_neither * 100, 0)} %. Resultado medio esperado: ${pct(tm.avg_R)} del riesgo.${h ? ` En las ${h.sessions} sesiones anteriores la señal saltó ${h.triggered} veces en este valor: ${h.target} con objetivo, ${h.stop} con parada y ${h.close} con cierre.` : ''} Solo informa: no frena la operación.`);
+  li.push(`<b>Plan de salida.</b> Parada en ${price(r.stop)}, la mitad del rango. Objetivo en ${price(r.target)}, la entrada más dos veces el riesgo. Riesgo por acción: ${num(r.plan.risk_per_share)} $, el ${num(r.plan.risk_pct_of_price)} % del precio.${chk(r, ['stop = range midpoint, rounded down to the cent', 'target = entry + 2 x risk'])}`);
+  li.push(`<b>Señal.</b> La vela de las ${esc(r.signal.bar_start)} cerró a ${price(r.signal.close)}, ${cents(r.signal.margin)} por encima del máximo del rango (${price(r.signal.level)}).${chk(r, ['signal bar closed above the range high', 'entry inside the entry window'])}`);
+  const rn = r.range_now, same = rn && rn.high === r.range.high && rn.low === r.range.low;
+  li.push(`<b>Rango de apertura.</b> Primeros 15 minutos: máximo ${price(r.range.high)}, mínimo ${price(r.range.low)}.${rn && !same ? ` Yahoo sirve hoy máximo ${price(rn.high)} y mínimo ${price(rn.low)}: corrigió una vela después de que el bot decidiera.` : ''}${chk(r, ['opening range = first three Yahoo bars (as served today)'])}`);
+  const dt = r.data || {}, src = (k, name) => dt[k] ? `${name}: ${dt[k].same_entry ? 'misma señal' : dt[k].at ? 'la señal habría salido a las ' + dt[k].at : 'no habría dado señal'}` : null;
+  const lines = [src('sip', 'Con los datos de pago de Alpaca'), src('iex', 'con los datos gratuitos de Alpaca')].filter(Boolean);
+  li.push(`<b>Datos.</b> El bot decide con velas de Yahoo. ${lines.length ? lines.join('; ') + '.' : 'Ese día todavía no se guardaba la comparación con Alpaca.'}`);
+  return `<ol class="chain">${li.map((t) => `<li>${t}</li>`).join('')}</ol>`;
+}
+
+function sheet(r) {
+  const res = resOf(r), note = (N.trades || {})[r.date + ' ' + r.symbol];
+  const el = $(`<article class="sheet" id="op-${r.date}-${r.symbol.toLowerCase()}">
+    <div class="title"><h3>${r.symbol}</h3>${r.status === 'blocked' ? '<span class="res flat"><i aria-hidden="true">■</i>bloqueada, no se hizo</span>' : resHtml(res.R, res.pnl, r.real ? 'Alpaca' : 'simulado')}
+      <span class="muted num">${r.shares} acciones · entrada ${r.entry_time}</span></div>
+    <p>${esc(story(r))}${note ? ' ' + esc(note) : ''}</p>
+    <div class="slot"></div>
+    <div class="legend"><span><i class="sw"></i>precio (cierre de cada vela de 5 min)</span><span><i class="sw box"></i>rango de apertura</span><span><i class="sw level"></i>máximo del rango</span><span><i class="sw target"></i>objetivo</span><span><i class="sw stop"></i>parada</span><span>● entrada · ● salida · franja azul: tiempo dentro</span></div>
+    <details><summary>Paso a paso, del resultado hacia atrás</summary>${chain(r)}</details></article>`);
+  el.querySelector('.slot').replaceWith(tradeChart(r));
+  return el;
+}
+
+function daySection(d) {
+  const sec = $(`<section class="day stack-lg" id="dia-${d.date}"></section>`);
+  const real = d.real_pnl != null, mk = d.market || {}, pe = d.peak_exposure;
+  const head = $(`<div class="head"><h2>${esc(dayName(d.date))}${real ? '' : ' · ensayo'}</h2>
+    <p>${real ? `${moneyHtml(d.real_pnl)} en Alpaca frente a ${usd(d.sim_pnl)} del simulador.` : `Solo simulado, con 5 valores y sin órdenes en Alpaca: ${usd(d.sim_pnl)}. No cuenta para el test.`}
+      ${mk.SPY ? `El mercado ese día, de apertura a cierre: S&P 500 ${sgn(mk.SPY.move)} %, Nasdaq 100 ${sgn(mk.QQQ.move)} %.` : ''}</p>
+    <p class="muted">${d.counts.settled} operaciones, ${d.counts.blocked} bloqueadas y ${d.counts.no_trade} ${d.counts.no_trade === 1 ? 'valor' : 'valores'} sin entrada. Riesgo planeado sumado: ${num(d.planned_risk)} $ (tope diario ${D.config.max_daily_loss_usd} $).${pe ? ` Pico de capital en uso: ${num(pe.usd, 0)} $ en ${pe.positions} posiciones a la vez, con un presupuesto declarado de ${num(pe.budget, 0)} $.` : ''}${d.fees ? ` Tasas: ${num(Math.abs(d.fees))} $.` : ''}</p>
+    ${(N.days || {})[d.date] ? `<p>${esc(N.days[d.date])}</p>` : ''}</div>`);
+  sec.appendChild(head);
+  const tl = dayTimeline(d);
+  if (tl) sec.appendChild(tl);
+  d.records.filter((r) => r.status !== 'no_trade').forEach((r) => sec.appendChild(sheet(r)));
+  const quiet = d.records.filter((r) => r.status === 'no_trade');
+  if (quiet.length) sec.appendChild($(`<div class="stack"><h3>Sin entrada</h3><p class="muted">Ninguna vela cerró por encima del máximo del rango antes de las 15:30. Lo cerca que estuvo cada una:</p>
+    <ul class="quiet">${quiet.map((r) => `<li><span class="num">${r.symbol}</span>: ${r.near ? `su mejor cierre quedó a ${cents(r.near.gap)} (${num(Math.abs(r.near.gap_pct))} %) del máximo` : 'sin datos'}; el día hizo ${sgn(r.day_move)} %</li>`).join('')}</ul></div>`));
+  return sec;
+}
+
+function bridge(o) {
+  const p = o.entry_cost_parts, rows = [
+    ['Movimiento del precio mientras el bot esperaba la vela y enviaba la orden', -p.delay],
+    ['Comprar al precio de venta (la horquilla)', -p.half_spread],
+    ['Movimiento durante el propio relleno', -p.during_fill],
+    ['Diferencia entre el cierre de Yahoo y el mercado en ese segundo', -p.data],
+    ['Salidas: paradas rellenadas algo peor y cierres de las 15:55 tardíos', o.exit_gap]];
+  const max = Math.max(...rows.map((r) => Math.abs(r[1])));
+  return `<div class="scroll"><table class="bridge"><tbody>
+    <tr class="total"><td>Lo que dice el simulador</td><td class="num">${usd(o.sim_pnl)}</td><td></td></tr>
+    ${rows.map((r) => `<tr><td>${r[0]}</td><td class="num">${usd(r[1])}</td><td><div class="bar ${r[1] < 0 ? 'neg' : 'pos'}" style="width:${(Math.abs(r[1]) / max * 100).toFixed(1)}%"></div></td></tr>`).join('')}
+    <tr class="total"><td>Lo que pasó en Alpaca</td><td class="num">${usd(o.real_pnl)}</td><td></td></tr></tbody></table></div>`;
+}
+
+(function render() {
+  const app = document.getElementById('app'), o = D.overall, days = D.days;
+  const KIND = {proceso: 'Fallo o hueco del proceso', coste: 'Coste medido', hipotesis: 'Hipótesis, no conclusión'};
+  app.appendChild($(`<header class="top stack"><h1>Autopsia del bot</h1>
+    <p class="lede">${esc(N.lede || '')}</p>
+    <nav class="days" aria-label="Días">${days.map((d) => `<a href="#dia-${d.date}">${esc(dayName(d.date))}</a>`).join('')}</nav></header>`));
+  app.appendChild($(`<section class="stack"><h2>En conjunto</h2>
+    <dl class="facts">
+      <div><dt>Operaciones reales</dt><dd>${o.trades}</dd></div>
+      <div><dt>Resultado en Alpaca</dt><dd>${usd(o.real_pnl)}</dd></div>
+      <div><dt>Resultado del simulador</dt><dd>${usd(o.sim_pnl)}</dd></div>
+      <div><dt>Acabaron en positivo</dt><dd>${o.winners} de ${o.trades}</dd></div>
+      <div><dt>Objetivo · parada · cierre</dt><dd>${o.exits.target} · ${o.exits.stop} · ${o.exits.close}</dd></div>
+      <div><dt>Media por operación</dt><dd>${pct(o.avg_R)} del riesgo</dd></div>
+    </dl>
+    <p class="muted">Es una cuenta de prueba: no se ha ganado ni arriesgado dinero real. «Porcentaje del riesgo» compara lo ganado o perdido con lo que la operación aceptaba perder si saltaba la parada: -100 % es perderlo todo, +200 % es llegar al objetivo.</p></section>`));
+  app.appendChild($(`<section class="stack"><h2>Del simulador a la realidad</h2>
+    <p>El simulador compra y vende a precios teóricos. Así se reparten los ${num(o.sim_pnl - o.real_pnl)} $ que se pierden por el camino en las ${o.trades} operaciones.</p>${bridge(o)}
+    <p class="muted">Aparte, Alpaca cobró ${num(Math.abs(o.fees))} $ de tasas de venta. La espera entre el cierre de la vela y el relleno fue de ${num(o.delay_s.min, 0)} a ${num(o.delay_s.max, 0)} segundos (mediana ${num(o.delay_s.median, 0)}).</p></section>`));
+  if ((N.findings || []).length) {
+    const f = $(`<section class="stack"><h2>Lo que ha salido</h2><div></div></section>`);
+    N.findings.forEach((x) => f.lastChild.appendChild($(`<div class="finding"><span class="tag">${esc(KIND[x.kind] || x.kind)}</span><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></div>`)));
+    app.appendChild(f);
+  }
+  days.forEach((d) => app.appendChild(daySection(d)));
+  app.appendChild($(`<footer>${esc(N.footer || '')}</footer>`));
+})();
+</script>
