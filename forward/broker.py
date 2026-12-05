@@ -18,6 +18,8 @@ import urllib.request
 
 BASE = "https://paper-api.alpaca.markets"
 SWITCH = "alpaca-paper"
+FLATTEN_TRIES = 15       # closes attempted in one flatten: 1 s, then one every FLATTEN_PAUSE (about 30 s in all)
+FLATTEN_PAUSE = 2        # seconds
 
 
 class BrokerError(Exception):
@@ -131,8 +133,15 @@ class Alpaca:
         """Cancel the symbol's open orders and close its position. -> True when nothing is left to close."""
         for o in self._ok("GET", "/v2/orders", query={"status": "open", "symbols": sym}) or []:
             self._req("DELETE", "/v2/orders/%s" % o["id"])
-        time.sleep(1)                       # let the cancels release the shares
-        code, data = self._req("DELETE", "/v2/positions/%s" % sym)
+        # The cancelled limit leg holds the shares for a while (11 to 21 s in the sessions of 2026-12-02..04) and the
+        # close answers 403 until it lets go. Retry here: waiting for the next pass left the position a minute with no stop.
+        # ponytail: one symbol at a time, so a fifth open position closes about 100 s in (its stop stays live meanwhile);
+        # cancel every due symbol first in runner.flatten_due if that ever matters.
+        for i in range(FLATTEN_TRIES):
+            time.sleep(1 if i == 0 else FLATTEN_PAUSE)
+            code, data = self._req("DELETE", "/v2/positions/%s" % sym)
+            if code != 403:
+                break
         if code == 404:
             return True                     # no position: the bracket already exited
         if code >= 300:

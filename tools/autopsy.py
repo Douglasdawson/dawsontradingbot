@@ -251,7 +251,9 @@ def record(S, row):
         check("risk at the real fill within the per-trade cap", real["risk_real"] <= c.get("max_loss_per_trade_usd", 1e9) + 1e-9,
               "%.2f vs cap %s (planned %s)" % (real["risk_real"], c.get("max_loss_per_trade_usd"), row.get("max_loss")))
         if x["how"] == "close":
-            check("flat at the flat-by time (within 30 s)", x["late_s"] <= 30, "sold %s, due %s (%.0f s late)" % (x["time"], x["due"], x["late_s"]))
+            # the pass itself starts up to a minute after flat_by (the runner polls every 60 s): what the broker owes is no second pass
+            check("flat-by close sold in the same pass as its first try (within 40 s)", (x["retry_s"] or 0) <= 40,
+                  "sold %s, first try %s, due %s (%.0f s after it)" % (x["time"], x["first_try"], x["due"], x["late_s"]))
     return rec
 
 
@@ -307,7 +309,7 @@ def overall(days):
             "entry_cost_parts": {k: round(sum(r["real"]["split"][k] * r["real"]["qty"] for r in real if r["real"]["split"]), 2) for k in parts},
             "exit_gap": round(sum(r["gap"]["exit"] for r in real), 2),
             "delay_s": {"min": delays[0], "median": delays[len(delays) // 2], "max": delays[-1]},
-            "flat_by": {"positions": len(late), "late": sum(1 for r in late if r["real"]["exit"]["late_s"] > 30),
+            "flat_by": {"positions": len(late), "late": sum(1 for r in late if (r["real"]["exit"]["retry_s"] or 0) > 40),
                         "retry_cost": round(sum(r["real"]["exit"]["retry_cost"] or 0 for r in late), 2)},
             "bound_by_position_cap": sum(1 for r in real if "position cap" in (r["size"]["why"] or "")),
             "planned_risk": {"min": min(r["size"]["max_loss"] for r in real), "max": max(r["size"]["max_loss"] for r in real)},

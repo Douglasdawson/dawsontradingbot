@@ -104,9 +104,10 @@ operación estuvo abierta. Las bloqueadas son hipotéticas: lo que habría dado 
   entrada), -58,70 $ el día plano.
 - **Límite de 5 por orden de llegada.** El 3 se llenó a las 11:00; GOOGL y JPM quedaron fuera y habrían dado -1,26 y +1,43 $.
 
-## Qué no se toca
-Nada de lo anterior se ha aplicado. Los hallazgos de proceso están como propuestas en `docs/pendiente.md`; tocan `forward/`
-y solo se hacen con orden expresa del dueño del proyecto. Las hipótesis cambiarían la regla: serían un test nuevo.
+## Qué se ha tocado y qué no
+El hallazgo 1 (cierre de las 15:55) se arregló el 5 de diciembre por orden del dueño del proyecto: ver
+`docs/excepcion-2026-12-05.md`. El resto no se ha aplicado: está como propuestas en `docs/pendiente.md`, toca `forward/` y solo
+se hace con orden expresa. Las hipótesis cambiarían la regla: serían un test nuevo.
 
 ## Cómo repetirlo tras cada sesión
 1. Foto de los datos del volumen, las órdenes de Alpaca y las velas a una carpeta fuera del repo (lleva datos de la cuenta).

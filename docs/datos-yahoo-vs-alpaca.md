@@ -104,8 +104,8 @@ posiciones que seguían abiertas a las 15:55.
 El bot cancela las dos órdenes de salida y 1 s después intenta vender. La orden de objetivo tarda de 12 a 21 s en cancelarse,
 así que Alpaca rechaza la venta (`403 insufficient qty available`, registrado los días 3 y 4; del día 2 no queda el aviso, pero
 las horas son las mismas) y el bot no reintenta hasta la pasada siguiente. Durante ese minuto la posición está abierta sin
-parada. La cuenta quedó plana los tres días. Arreglarlo (esperar a que se cancelen las órdenes o reintentar dentro de
-`broker.flatten`) toca `forward/` y solo se hace con orden expresa del dueño del proyecto. Detalle por operación en
+parada. La cuenta quedó plana los tres días. Arreglado el 5 de diciembre por orden del dueño del proyecto (el cierre se
+reintenta dentro de `broker.flatten`): ver `docs/excepcion-2026-12-05.md`. Detalle por operación en
 `docs/autopsia-sesiones.md`.
 
 ## 5. Qué NO se puede concluir

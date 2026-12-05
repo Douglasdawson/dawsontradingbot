@@ -15,7 +15,7 @@
 - Data shadow: recompute the Time Machine on Alpaca bars (`--offline`) to see how much `p_target` moves.
 - Decision after the backtests (ORB closed, test continues as pipeline validation, no 60-session extension for this rule): `docs/decision-2026-12-02.md`.
 - Autopsy of the first 3 sessions (`docs/autopsia-sesiones.md`), proposals only, all touch `forward/`:
-  - Flat-by sale is always one pass late (5 of 5 positions, 76 to 107 s, position without a stop meanwhile): `broker.flatten` sells 1 s after cancelling, before the limit leg is gone. Wait for the legs to be cancelled, or retry inside the same pass.
+  - Flat-by sale one pass late (5 of 5 positions): FIXED on 2026-12-05 by the owner's order (`docs/excepcion-2026-12-05.md`), to be confirmed in the first session with a position open at flat-by. Still open: the pass itself starts up to 60 s after flat-by (poll interval), and closes go one symbol at a time.
   - The 5 000 USD budget is per order, not cumulative (up to 17 085 USD in use at once): feed open positions to the sizing or cap the summed exposure in `daily_block`.
   - The per-trade loss cap is checked on the planned entry, not the fill (risk at the fill 54.92 and 51.05 USD, one real loss of 50.09): size with a margin for slippage or cap on a fresh quote.
   - From decision to order the chain takes 2 to 8 s (the Time Machine runs in between; its share is not measured); the wait for the Yahoo bar plus the 60 s poll adds 8 to 66 s. Entry cost from that wait: 14.46 USD in 12 trades.

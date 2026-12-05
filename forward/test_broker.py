@@ -138,9 +138,29 @@ class Api(unittest.TestCase):
                          ["GET /v2/orders", "DELETE /v2/orders/leg1", "DELETE /v2/orders/leg2", "DELETE /v2/positions/TSLA"])
         Fake.routes[("DELETE", "/v2/positions/TSLA")] = (404, {"message": "position does not exist"})
         self.assertTrue(self.a.flatten("TSLA"))
-        Fake.routes[("DELETE", "/v2/positions/TSLA")] = (403, {"message": "qty held for orders"})
-        with self.assertRaises(B.BrokerError):
-            self.a.flatten("TSLA")
+
+    def test_flatten_retries_the_close_while_the_cancelled_leg_still_holds_the_shares(self):
+        Fake.routes[("GET", "/v2/orders")] = (200, [{"id": "leg1"}])
+        Fake.routes[("DELETE", "/v2/orders/leg1")] = (204, None)
+        answers = [(403, {"message": "insufficient qty available for order"})] * 2 + [(200, {"id": "close"})]
+        Fake.routes[("DELETE", "/v2/positions/TSLA")] = (lambda body: answers.pop(0), None)
+        pauses, sleep = [], B.time.sleep
+        B.time.sleep = pauses.append
+        try:
+            self.assertTrue(self.a.flatten("TSLA"))
+            self.assertEqual(([m for m, p, _ in Fake.log].count("DELETE"), pauses), (4, [1, B.FLATTEN_PAUSE, B.FLATTEN_PAUSE]))
+            Fake.log[:] = []
+            Fake.routes[("DELETE", "/v2/positions/TSLA")] = (403, {"message": "insufficient qty available for order"})
+            with self.assertRaises(B.BrokerError):          # it gives up, and the runner tries again on its next pass
+                self.a.flatten("TSLA")
+            self.assertEqual(sum(p.startswith("/v2/positions") for _, p, _ in Fake.log), B.FLATTEN_TRIES)
+            Fake.log[:] = []
+            Fake.routes[("DELETE", "/v2/positions/TSLA")] = (500, {"message": "boom"})
+            with self.assertRaises(B.BrokerError):          # only "shares held" is worth waiting for
+                self.a.flatten("TSLA")
+            self.assertEqual(sum(p.startswith("/v2/positions") for _, p, _ in Fake.log), 1)
+        finally:
+            B.time.sleep = sleep
 
     def test_reconcile_reads_the_exit_leg(self):
         for leg_type, why, px in (("limit", "target", "375.90"), ("stop", "stop", "358.30")):
