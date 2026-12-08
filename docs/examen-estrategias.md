@@ -46,7 +46,7 @@ ventana, en el mismo commit que el resultado.
 
 | N | Idea | Fecha | Veredicto |
 |---|---|---|---|
-| (vacío) | | | |
+| 1 | Tendencia mensual sobre 5 ETF (`docs/prereg-tendencia-etf.md`) | 8-dic-2026 | Suspende (rentabilidad -4,9 pts, límite -3) |
 
 ## Condiciones para aprobar (todas a la vez, en la ventana reservada)
 1. **Resultado neto positivo con margen.** R medio neto por operación, escenario central, y el límite inferior del intervalo

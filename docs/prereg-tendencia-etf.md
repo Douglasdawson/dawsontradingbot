@@ -63,3 +63,29 @@ como la ruptura del rango, y el contador queda en 1.
 Sin 2008 ni 2000; ETF que existen hoy (supervivencia); 4 años de ventana reservada con muy pocas decisiones; cinco ETF
 correlacionados en las caídas fuertes; efectivo al 0 % (un rendimiento real del efectivo mejoraría a la regla frente a mantener);
 la ventana reservada 2023 a 2026 fue en su mayoría alcista, así que la regla tiene poco que demostrar ahí.
+
+## Resultado (ventana reservada abierta UNA vez el 8-dic-2026, con `backtest/trend_etf.py` commiteado antes: `85450c1`)
+Datos: Alpaca, 4-ene-2016 a 7-dic-2026 (no hay historia anterior, sin 2008). Primera orden: 1-nov-2016. Ventana reservada:
+3-ene-2023 a 7-dic-2026, 986 sesiones. Comprobación previa con la ventana de diseño (hasta 2022): el simulador reproduce la razón
+de precios de comprar y mantener (assert) y la regla da caída máxima 9,2 % frente a 20,2 % y rentabilidad anual 4,4 % (A) y 4,8 % (B)
+frente a 6,4 %.
+
+| Escenario central, 2023 a 2026 | Rentabilidad anual | Caída máxima | Caída vs mantener (pide <= 0,70) | Rentabilidad vs mantener (pide >= -3 pts) |
+|---|---|---|---|---|
+| Comprar y mantener los 5 ETF | 14,05 % | 12,31 % | | |
+| Regla A (media de 10 meses) | 9,19 % | 8,08 % | 0,66 cumple | -4,86 pts NO cumple |
+| Regla B (media de 200 sesiones) | 9,11 % | 7,98 % | 0,65 cumple | -4,94 pts NO cumple |
+
+- Control barajado: la caída de la regla es menor que la del 95,2 % (A) y 95,3 % (B) de 10.000 repeticiones: cumple por un pelo.
+- Sin el mejor ETF (oro, que subió un 105 % en la ventana): caída 0,68 (cumple), rentabilidad -5,65 y -5,78 pts (no cumple).
+- Con 5 c por acción (escenario alto) nada cambia: 0,66 a 0,67 de caída y -5,0 pts. Unas 10 operaciones al año en total, los costes
+  no son el problema.
+- **Veredicto: SUSPENDE** (condición 2 falla en A y en B). Se cierra sin segunda ronda, como la ruptura del rango.
+
+## Lectura
+La regla hizo lo que prometía en los riesgos (menos caída, y en el diseño con 2022 mucho menos) pero la ventana reservada fue
+alcista y se quedó fuera de gran parte de la subida: pagó casi 5 puntos al año por una caída que solo fue 4 puntos menor en
+absoluto (12,3 % frente a 8,1 %). Es justo el límite que se declaró de antemano. Las dos condiciones que pasaron lo hicieron de
+muy poco (0,66 con tope 0,70; 95,2 % con mínimo 95 %). No se cambian los umbrales ni se prueba otro plazo: eso sería una idea
+nueva con otra mirada a la ventana (N=2).
+
