@@ -245,7 +245,7 @@ class RunnerWithBroker(unittest.TestCase):
         row = self.tick("2026-10-19 10:16", b)
         self.assertEqual((row["status"], row["broker"]["id"]), ("open", "o1"))
         self.tick("2026-10-19 10:30", b)                                   # a second pass must not resubmit
-        self.assertEqual(b.calls, [("submit", "TSLA")])
+        self.assertEqual(b.calls, [("positions",), ("submit", "TSLA")])      # positions: the exposure check reads what is held
         row = self.tick("2026-10-19 15:55", b)
         self.assertIn("flattened_at", row["broker"])
         self.tick("2026-10-19 15:56", b)                                   # and not flatten twice

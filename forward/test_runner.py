@@ -1,5 +1,6 @@
 import datetime
 import gzip
+import json
 import os
 import shutil
 import sys
@@ -36,6 +37,38 @@ class Cadence(unittest.TestCase):
         self.assertEqual(slept, [])
 
 
+class Why(unittest.TestCase):
+    def test_a_json_refusal_is_read_whole_not_by_its_last_line(self):
+        out = '{\n  "sizing": {\n    "refusal": "one share risks $58.57"\n  },\n  "orders": []\n}\n'
+        self.assertEqual(R._why(out), "one share risks $58.57")       # the last line used to be "}"
+        self.assertEqual(R._why("boom\nit failed\n"), "it failed")
+        self.assertEqual(R._why(""), "no output")
+
+
+class Exposure(unittest.TestCase):
+    DAY = datetime.date(2026, 12, 7)
+
+    def rows(self):
+        return {("2026-12-07", "AMD"): {"status": "open", "entry": 400.0, "shares": 8},
+                ("2026-12-07", "XOM"): {"status": "open", "entry": 160.0, "shares": 20},
+                ("2026-12-04", "COST"): {"status": "settled", "entry": 900.0, "shares": 3}}
+
+    def test_held_uses_the_broker_positions_when_it_answers(self):
+        self.assertEqual(R.held_usd(self.rows(), self.DAY, [{"symbol": "AMD", "qty": "8"}]), 3200.0)   # XOM already out
+
+    def test_held_counts_an_order_sent_in_this_pass_that_is_not_a_position_yet(self):
+        self.assertEqual(R.held_usd(self.rows(), self.DAY, [], sent={"XOM"}), 3200.0)
+
+    def test_held_without_a_broker_counts_every_open_row_of_today(self):
+        self.assertEqual(R.held_usd(self.rows(), self.DAY, None), 6400.0)
+
+    def test_the_cap_blocks_the_order_that_passes_it_and_lets_the_one_that_fits(self):
+        new = {"shares": 10, "entry": 400.0, "max_loss": 40}
+        why = R.daily_block({}, self.DAY, new, CFG, held=6500.0)
+        self.assertTrue(why.startswith("exposure:"), why)
+        self.assertEqual(R.daily_block({}, self.DAY, new, CFG, held=6000.0), "")      # 10 000 exactly fits
+
+
 class Forward(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -59,6 +92,37 @@ class Forward(unittest.TestCase):
         self.assertEqual((row["entry"], row["stop"], row["target"], row["shares"]), (364.18, 358.32, 375.9, 8))
         self.assertAlmostEqual(row["tm"]["p_target"] + row["tm"]["p_stop"] + row["tm"]["p_neither"], 1, places=2)
         self.assertEqual(row["until"], "15:55")
+
+    def test_the_bars_of_the_decision_are_kept(self):
+        self.tick("2026-10-19 10:16")
+        bars = R._json(os.path.join(self.home, "days", "2026-10-19", "TSLA", "bars.json"))
+        self.assertTrue(bars["bars"] and bars["fetched_at"])
+
+    def config(self, **over):
+        cfg = R._json(CFG)
+        cfg.update(over)
+        path = os.path.join(self.tmp, "cfg.json")
+        with open(path, "w") as fh:
+            json.dump(cfg, fh)
+        return path
+
+    def tick_with(self, cfg, now):
+        return R.tick(datetime.datetime.strptime(now, "%Y-%m-%d %H:%M"), R.read_symbols(self.syms), cfg,
+                      self.home, self.off, log=lambda *_: None)
+
+    def test_the_loss_cap_leaves_room_for_the_slippage(self):
+        # 8 shares x 5.86 = 46.88 fits a 48 cap on the planned price, but 8 x (5.86 + 0.30) = 49.28 does not: 7 shares
+        row = self.tick_with(self.config(max_loss_per_trade_usd=48), "2026-10-19 10:16")[("2026-10-19", "TSLA")]
+        self.assertEqual((row["shares"], row["shares_sized"]), (7, 8))
+        order = R._json(os.path.join(self.home, "days", "2026-10-19", "TSLA", "orders.json"))["orders"][0]
+        self.assertEqual((order["qty"], order["plan"]["max_loss"]), ("7", 41.02))
+        self.assertEqual(row["status"], "open")
+
+    def test_a_size_refusal_says_why_instead_of_a_brace(self):
+        row = self.tick_with(self.config(max_loss_per_trade_usd=5), "2026-10-19 10:16")[("2026-10-19", "TSLA")]
+        self.assertEqual(row["status"], "blocked")
+        self.assertNotEqual(row["reason"], "size: }")
+        self.assertIn("one share", row["reason"])
 
     def test_a_second_pass_changes_nothing(self):
         first = self.tick("2026-10-19 10:16")[("2026-10-19", "TSLA")]

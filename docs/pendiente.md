@@ -16,9 +16,11 @@
 - Decision after the backtests (ORB closed, test continues as pipeline validation, no 60-session extension for this rule): `docs/decision-2026-12-02.md`.
 - Autopsy of the first 3 sessions (`docs/autopsia-sesiones.md`), proposals only, all touch `forward/`:
   - Flat-by sale one pass late (5 of 5 positions): FIXED on 2026-12-05 by the owner's order (`docs/excepcion-2026-12-05.md`), to be confirmed in the first session with a position open at flat-by. Still open: the pass itself starts up to 60 s after flat-by (poll interval), and closes go one symbol at a time.
-  - The 5 000 USD budget is per order, not cumulative (up to 17 085 USD in use at once): feed open positions to the sizing or cap the summed exposure in `daily_block`.
-  - The per-trade loss cap is checked on the planned entry, not the fill (risk at the fill 54.92 and 51.05 USD, one real loss of 50.09): size with a margin for slippage or cap on a fresh quote.
+  - FIXED on 2026-12-08 (`docs/excepcion-2026-12-08-fidelidad.md`): summed exposure capped at 10 000 USD in `daily_block`. To confirm: no row passes the cap in the first session with code `2c649e091020`.
+  - FIXED on 2026-12-08 (same note): shares are cut for a 0.30 USD slippage margin (`shares_sized` keeps the original). To confirm against real fills.
   - From decision to order the chain takes 2 to 8 s (the Time Machine runs in between; its share is not measured); the wait for the Yahoo bar plus the 60 s poll adds 8 to 66 s. Entry cost from that wait: 14.46 USD in 12 trades.
-  - Yahoo revised a live bar after the decision (NVDA 2026-12-03, range low 146.10 to 146.18): store the bars used for each decision.
+  - FIXED on 2026-12-08 (same note): `days/<date>/<SYM>/bars.json` keeps the bars each decision saw.
 - Re-run `tools/autopsy.py` after each remaining session (snapshot outside the repo).
 - Loop cadence fixed on 2026-12-08 by the owner's order (`docs/excepcion-2026-12-08.md`); confirm coverage reads about 100 % in the first session with code `2b386a9c14e6`. Session of 2026-12-07 (Alpaca -100.43 USD, 5 trades, cumulative +21.37 USD before fees) is not in `docs/autopsia-sesiones.md` yet: re-run `tools/autopsy.py`.
+- Config keys that never bind (`max_orders_per_day`, `pdt_guard`, `min_reward_risk`, `no_entries_before` 09:45; the 250 USD day limit equals 5 trades of 50 USD): documented, left as they are.
+- New hypothesis, proposal only: `docs/propuesta-tendencia-diaria.md` (nothing is built or downloaded until it is approved and pre-registered).

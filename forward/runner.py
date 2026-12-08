@@ -116,6 +116,19 @@ def _json(path):
         return json.load(fh)
 
 
+def _why(out):
+    """One line saying why a skill said no: the refusal in its JSON when it printed one, else its last line."""
+    try:
+        d = json.loads(out)
+        r = ((d.get("sizing") or {}).get("refusal") or d.get("refusal") or d.get("error")) if isinstance(d, dict) else None
+        if r:
+            return str(r)[:200]
+    except ValueError:
+        pass
+    lines = out.strip().splitlines()
+    return (lines[-1] if lines else "no output")[:200]
+
+
 def until_for(day, flat_by):
     """The replay/settle end: the flat-by time, or five minutes before an early close. -> ('HH:MM', last_slot)."""
     close = E.session(day)[1]
@@ -125,7 +138,7 @@ def until_for(day, flat_by):
     return "%02d:%02d" % divmod(end, 60), (end - OPEN_MIN) // 5 - 1
 
 
-def chain(sym, day, res, cfg_path, cfg, now_utc, root, offline):
+def chain(sym, day, res, cfg_path, cfg, now_utc, root, offline, chart=None):
     """Trigger -> journal row. Everything is evaluated as of the trigger bar's close."""
     trig = res["trigger"]
     ddir = os.path.join(root, "days", day.isoformat(), sym)
@@ -139,10 +152,13 @@ def chain(sym, day, res, cfg_path, cfg, now_utc, root, offline):
            "until": until, "last_slot": last,
            "opening_range": {k: res["opening_range"][k] for k in ("high", "low")}}
     E.write_json(p("entry.json"), E.entry_doc(res, now_utc))
+    if chart:                       # the exact bars this decision saw (Yahoo revises bars afterwards)
+        E.write_json(p("bars.json"), {"fetched_at": E.iso(now_utc), "prev_close": chart.get("prev_close"),
+                                      "data_time": chart.get("data_time"), "bars": chart["bars"]})
     rc, out = _run("exit", "plan", "--from", p("entry.json"), "--config", cfg_path, "--now", at,
                    "--write", p("plan.json"), "--json")
     if rc:
-        return dict(row, reason="exit plan: " + out.strip().splitlines()[-1][:200])
+        return dict(row, reason="exit plan: " + _why(out))
     plan = _json(p("plan.json"))
     row.update(stop=plan["stop"], target=plan["target"], risk_per_share=plan["risk_per_share"])
     tm_args = ["run", "--plan", p("plan.json"), "--now", at, "--until", until, "--write", p("tm.json"), "--json"]
@@ -150,7 +166,7 @@ def chain(sym, day, res, cfg_path, cfg, now_utc, root, offline):
         tm_args += ["--offline", offline]
     rc, out = _run("tm", *tm_args)
     if rc:
-        row["reason"] = "time machine: " + out.strip().splitlines()[-1][:200]
+        row["tm_error"] = _why(out)     # its own key: a PASS below resets `reason`
     else:
         tm = _json(p("tm.json"))
         mc, h = tm["mc"], tm["history"]
@@ -160,9 +176,22 @@ def chain(sym, day, res, cfg_path, cfg, now_utc, root, offline):
     rc, out = _run("size", "--plan", p("plan.json"), "--config", cfg_path, "--now", at,
                    "--write", p("orders.json"), "--json")
     if rc:
-        return dict(row, reason="size: " + out.strip().splitlines()[-1][:200])
+        return dict(row, reason="size: " + _why(out))
     order = _json(p("orders.json"))["orders"][0]
-    row["shares"] = int(float(order.get("qty") or 0))
+    shares = int(float(order.get("qty") or 0))
+    loss_cap = _json(cfg_path).get("max_loss_per_trade_usd")
+    per = plan["risk_per_share"] + SLIP          # the cap is checked on the planned price; the fill lands about SLIP above
+    if loss_cap and shares and shares * per > loss_cap:
+        cut = int(loss_cap // per)
+        if cut < 1:
+            return dict(row, reason="size: one share plus the %.2f slippage margin passes the %s loss cap" % (SLIP, loss_cap))
+        doc = _json(p("orders.json"))
+        doc["orders"][0].update(qty=str(cut), why=order.get("why", "") + " (cut from %d to %d shares for a %.2f slippage margin)" % (shares, cut, SLIP))
+        doc["orders"][0]["plan"]["max_loss"] = round(cut * plan["risk_per_share"], 2)
+        E.write_json(p("orders.json"), doc)
+        row["shares_sized"] = shares
+        shares = cut
+    row["shares"] = shares
     rc, out = _run("risk", "--orders", p("orders.json"), "--config", cfg_path, "--state", p("state.json"),
                    "--now", at, "--today", day.isoformat(), "--out", p("risk.json"), "--json")
     verdict = _json(p("risk.json"))["results"][0] if os.path.exists(p("risk.json")) else {}
@@ -270,8 +299,26 @@ def provenance(cfg_path, symbols):
     return {"code": code_fingerprint(), "cfg": cfg, "symbols": list(symbols)}
 
 
-def daily_block(rows, day, new, cfg_path):
+def held_usd(rows, day, positions, sent=()):
+    """USD of shares held right now, valued at today's planned entries. `positions` is the broker's list; None (no
+    broker, or it did not answer) counts every open row of today, which errs on the safe side. `sent` = symbols whose
+    order went out in this pass and may not show as positions yet."""
+    d = day.isoformat()
+    today = {s: r for (dd, s), r in rows.items() if dd == d and r.get("status") == "open"}
+    if positions is None:
+        qty = {s: float(r.get("shares") or 0) for s, r in today.items()}
+    else:
+        qty = {x["symbol"]: abs(float(x.get("qty") or 0)) for x in positions}
+        for s in sent:
+            qty.setdefault(s, float((today.get(s) or {}).get("shares") or 0))
+    return sum(q * float((today.get(s) or {}).get("entry") or 0) for s, q in qty.items())
+
+
+def daily_block(rows, day, new, cfg_path, held=0.0):
     """The day limits across symbols (the risk skill sizes each order alone). -> reason, or '' when it fits."""
+    add = float(new.get("shares") or 0) * float(new.get("entry") or 0)
+    if held + add > EXPOSURE_CAP + 1e-9:
+        return "exposure: %.0f USD held + %.0f new would pass the %.0f USD cap" % (held, add, EXPOSURE_CAP)
     try:
         lim = _json(cfg_path)
     except (OSError, ValueError):
@@ -420,6 +467,7 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
     sess = E.session(day)
     today_real = E.to_eastern(E.utc_now()).date() if not offline else day
     seen = {}
+    sent = set()
     before = cutoff = None
     bk, can_send = None, False
     if broker:
@@ -466,10 +514,16 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
                     res = None
                     seen[sym] = {"status": "no-data", "reason": str(e)}
                 if res and res["status"] == "triggered":
-                    row = chain(sym, day, res, cfg_path, cfg, now_utc, root, offline)
+                    row = chain(sym, day, res, cfg_path, cfg, now_utc, root, offline, chart=chart)
                     row["run"] = prov
                     if row["status"] == "open":
-                        why = daily_block(rows, day, row, cfg_path)
+                        positions = None
+                        if broker and can_send:
+                            try:
+                                positions = broker.positions()
+                            except Exception as e:      # unknown: count the journal's open rows instead
+                                log("positions unavailable (%s): exposure counted from the journal" % type(e).__name__)
+                        why = daily_block(rows, day, row, cfg_path, held=held_usd(rows, day, positions, sent))
                         if why:
                             row.update(status="blocked", reason="risk: " + why)
                     if row["status"] == "open" and broker:
@@ -482,6 +536,7 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
                             write_journal(root, rows)           # the row exists before the order does
                             if can_send:
                                 row["broker"] = mirror(broker, day, sym, root, log, row["broker"], True)
+                                sent.add(sym)
                             else:
                                 row["broker"]["error"] = "broker not ready: %s" % bk["error"]
                     rows[key] = row
@@ -582,6 +637,8 @@ def ping(url, fail, log=print):
 
 
 POLL = 60
+SLIP = 0.30                 # USD a share: the measured entry slippage (27 c in 12 trades) plus a cent or two
+EXPOSURE_CAP = 10000.0      # USD held at once across symbols; in code, not config.json (the volume copy never updates)
 
 
 def pause(t0, period=POLL, now=time.monotonic, sleep=time.sleep):
