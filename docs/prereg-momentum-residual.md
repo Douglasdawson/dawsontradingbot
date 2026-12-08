@@ -61,8 +61,8 @@ comprobó además que las reglas 2 y 3 siguen dando exactamente sus números tra
 
 - **Veredicto: SUSPENDE** por la condición 1 (las otras cinco se cumplen). Se cierra sin segunda ronda; el contador queda en 4. No se
   cambia la condición 1 después de verla.
-- Es la mejor de las cuatro ideas: la única que pasa la condición 6 (el momentum normal dependía de diez acciones de chips) y la
-  que menos cae (23,7 % frente a 28,9 %). Aun así, la condición 1 pide que el límite inferior quede sobre 0, y con 47 meses y un
+- Es la mejor de las cuatro ideas: la única de las acciones que pasa la condición 6 (el momentum normal dependía de diez acciones de chips) y
+  cae menos que el momentum normal (23,7 % frente a 28,9 %; la regla del máximo de 52 semanas cayó 14,1 %, pero ganando menos que el universo). Aun así, la condición 1 pide que el límite inferior quede sobre 0, y con 47 meses y un
   exceso mensual de 0,3 puntos el error es de unos 0,6: la ventana no tiene potencia para aprobar una ventaja de ese tamaño.
 - Nivel «alcanza el objetivo»: 1,36 % mensual (pide 3 %) y caída máxima 23,7 % (pide 15 %). No lo alcanza en ninguna de las dos.
 - Predicción previa: exceso entre -0,2 y +0,5 (salió +0,32), límite inferior bajo 0 (sí), mensual entre 0,8 y 1,4 % (1,36 %), caída
