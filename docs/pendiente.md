@@ -25,3 +25,4 @@
 - Config keys that never bind (`max_orders_per_day`, `pdt_guard`, `min_reward_risk`, `no_entries_before` 09:45; the 250 USD day limit equals 5 trades of 50 USD): documented, left as they are.
 - New hypothesis, proposal only: `docs/propuesta-tendencia-diaria.md` (nothing is built or downloaded until it is approved and pre-registered).
 - Capital aligned with the account on 2026-12-08 (`docs/excepcion-2026-12-08-fidelidad.md`): limits are percentages of the equity read every pass. Open: the dollar keys of `config.json` (`budget` 5 000, `max_*_usd`) are now only the no-broker fallback and can be removed in a later cleanup; `tools/autopsy.py` reads `capital` per row. Slippage margin stays a flat 0.30 USD a share.
+- Exam for any new strategy (windows, hit counter, pass conditions), written before testing any idea: `docs/examen-estrategias.md`. Nothing is built from it until the owner approves an idea.

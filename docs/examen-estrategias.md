@@ -1,0 +1,76 @@
+# El examen de cualquier estrategia nueva (protocolo fijo, 8-dic-2026)
+
+Este documento se escribe y se commitea ANTES de probar ninguna idea nueva. No cambia el test en marcha (`docs/criterio-test.md`),
+no reabre la ruptura del rango de apertura (`docs/decision-2026-12-02.md`) y no toca `forward/`. Si hay que cambiar una regla del
+examen, se hace en un commit aparte, antes de ver el resultado de la idea que motiva el cambio, y se anota aquí con fecha.
+
+## Para qué
+Con muchas ideas y muchas pruebas, alguna sale buena por pura suerte. El examen fija de antemano qué datos se usan, cuántas veces
+se puede mirar el resultado y qué hay que sacar para aprobar. Nada de lo que no pase el examen se lleva al bot.
+
+## Material fijo
+- Universo: el de `docs/universo-sin-sesgo.md` (S&P 500, 400 y 600 con la pertenencia de cada año, incluidos los valores que
+  salieron del índice). Una idea que use otro universo lo declara y justifica antes de correr.
+- Costes: el modelo de `docs/backtest-costes-reales.md`, escenario central (entrada 0,07 %, salida 0,02 %, 0,0035 $ por acción y
+  lado). Se informan también el bajo y el alto. Nunca se prueba una idea con 2 céntimos por acción.
+- Código: `backtest/costs_real.py` y las funciones de `backtest/run.py` como base; una idea nueva es un script nuevo, no un
+  cambio en los existentes.
+
+## Dos ventanas
+| Ventana | Años | Uso |
+|---|---|---|
+| Diseño | 2016 a 2022 | Se puede mirar, tocar y rehacer todo lo que se quiera. |
+| Reservada | 2023 hasta el último día cerrado | Una sola mirada por idea, con la configuración ya congelada. |
+
+- La ventana reservada no se abre mientras se diseña. Si se mira por error, esa idea queda anotada como «contaminada» y no puede
+  aprobar con ese resultado.
+- Límite honesto: las rondas 1 a 3 de la ruptura del rango y el análisis de costes ya usaron 2023 a 2026 para OTRA regla. No hay
+  fuga de esa regla a las nuevas, pero sí conocimiento general de cómo fue el mercado. Por eso la prueba definitiva de cualquier idea
+  que apruebe es el paper trading hacia delante, con las reglas congeladas, no este examen.
+- Después de la única mirada, si la idea suspende, muere. Cambiarla y volver a mirar la misma ventana es hacer trampa; una variante
+  nueva es una idea nueva y gasta otra mirada (ver contador).
+
+## Antes de correr (cada idea)
+Un commit con un documento corto, anterior a cualquier resultado, que diga:
+1. La hipótesis en una frase y por qué debería funcionar (quién pierde dinero para que otro lo gane).
+2. Qué datos usa y en qué instante exacto decide (solo lo disponible en ese momento; la orden entra en la barra siguiente o
+   después, nunca en la que ha dado la señal).
+3. La configuración final que irá a la ventana reservada (parámetros, tamaño, salida). Con la ventana de diseño se elige; aquí
+   se congela.
+4. Cuántas configuraciones se miraron en diseño (el número, aunque sean cien). Es información, no cambia el umbral, pero se ve.
+
+## Contador de miradas a la ventana reservada
+Cada mirada gasta una. `N` es el número de ideas distintas que ya han abierto la ventana, incluida la que se está examinando.
+El contador empieza en 0 (la ruptura del rango queda fuera: se cerró con otro criterio). Esta tabla se rellena al abrir cada
+ventana, en el mismo commit que el resultado.
+
+| N | Idea | Fecha | Veredicto |
+|---|---|---|---|
+| (vacío) | | | |
+
+## Condiciones para aprobar (todas a la vez, en la ventana reservada)
+1. **Resultado neto positivo con margen.** R medio neto por operación, escenario central, y el límite inferior del intervalo
+   (remuestreo de días enteros, semilla de `backtest/run.py`) por encima de 0. El nivel del intervalo es 1 - 0,05 / N de un solo
+   lado: 95 % con N=1, 99 % con N=5, 99,75 % con N=20. Hasta N=10 se usan 10.000 remuestreos; a partir de N=11, 100.000.
+2. **Aguanta el doble de coste.** En el escenario alto la media sigue siendo positiva.
+3. **Muestra suficiente.** Al menos 1.000 operaciones y 300 días con operación en la ventana reservada. Si no llega, el veredicto es
+   «no concluyente», nunca «aprobada».
+4. **Estable por años.** Al menos 3 de los 4 años de la ventana (2026 cuenta aunque esté incompleto) con media positiva.
+5. **Control barajado limpio.** La misma regla sobre barras con los rendimientos barajados dentro de cada día (como el
+   `--shuffle` de `backtest/run.py`) da una media indistinguible de 0. Si no, la regla o el simulador están mirando el futuro y
+   el resultado no vale.
+6. **Sin depender de un valor.** Quitando el valor que más aporta, el resultado central sigue siendo positivo.
+
+## Lo que se informa siempre, aunque suspenda
+Operaciones, días con operación, R medio por escenario con su intervalo, años positivos, resultado del control barajado y el
+equivalente en dólares por día. Referencia para el objetivo de 50 $ al día: con un riesgo de unos 35 $ por operación (estimación de
+las autopsias), 50 $ son unos 1,4 R de media por día. Es un dato para entender la escala, no una condición de aprobado.
+
+## Qué pasa si aprueba
+No va al bot. Pasa a «candidata»: se escribe la regla congelada, se registra el criterio de un test hacia delante con el código
+y la configuración fijos (el mismo método que `docs/criterio-test.md`) y solo después se decide si tocar `forward/`, por orden
+expresa del dueño.
+
+## Limitaciones conocidas
+Pertenencia a los índices reconstruida desde Wikipedia (deriva de +24 y +17 en S&P 400 y 600); microcapitalizadas sin cubrir;
+barras de 5 minutos de los valores retirados sin descargar todavía; el modelo de costes sale de 12 entradas.
