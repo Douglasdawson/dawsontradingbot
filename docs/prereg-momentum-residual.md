@@ -38,3 +38,38 @@ entre 0,8 y 1,4 %); caída máxima por encima del 15 % pero algo por debajo de l
 ## Si aprueba / si suspende
 Si aprueba: «candidata», no va al bot (haría falta un test hacia delante y un ejecutor mensual, por orden expresa del dueño). Si
 suspende: se cierra sin segunda ronda y el contador queda en 4.
+
+## Resultado (ventana reservada abierta UNA vez el 8-dic-2026, con `backtest/resmom.py` commiteado antes: `4ecfea3`)
+Mismos datos y ventana que las ideas 2 y 3: 47 meses completos (3-ene-2023 a 7-dic-2026), 1.305 elegibles al mes de media. Primera orden
+el 1-abr-2019. Comprobación previa con el diseño (abr-2019 a 2022, 44 meses): la regla ganaba al universo en +0,11 puntos al mes. Se
+comprobó además que las reglas 2 y 3 siguen dando exactamente sus números tras tocar el simulador.
+
+| Reservada, 2023 a 2026 | Regla | Universo igual peso |
+|---|---|---|
+| Rentabilidad mensual neta media (central) | 1,36 % | 1,04 % |
+| Rentabilidad anual compuesta | 15,5 % | 11,8 % |
+| Caída máxima diaria | 23,7 % | 23,2 % |
+
+| Condición (N=4, nivel 98,75 %) | Resultado | |
+|---|---|---|
+| 1. Límite inferior del exceso medio > 0 | exceso medio +0,32 puntos al mes, límite inferior -0,69 | **NO** |
+| 2. Exceso positivo con costes dobles | +0,29 puntos | sí |
+| 3. Muestra: 40 meses y 1.000 operaciones | 47 meses, 8.645 operaciones | sí |
+| 4. Exceso positivo en 3 de 4 años | 2023 +0,25, 2024 +0,98, 2025 -0,26, 2026 +0,32 | sí |
+| 5. Mejor que el 98,75 % de carteras al azar | 99,8 % | sí |
+| 6. Sin las 10 que más aportaron | +0,10 puntos | sí |
+
+- **Veredicto: SUSPENDE** por la condición 1 (las otras cinco se cumplen). Se cierra sin segunda ronda; el contador queda en 4. No se
+  cambia la condición 1 después de verla.
+- Es la mejor de las cuatro ideas: la única que pasa la condición 6 (el momentum normal dependía de diez acciones de chips) y la
+  que menos cae (23,7 % frente a 28,9 %). Aun así, la condición 1 pide que el límite inferior quede sobre 0, y con 47 meses y un
+  exceso mensual de 0,3 puntos el error es de unos 0,6: la ventana no tiene potencia para aprobar una ventaja de ese tamaño.
+- Nivel «alcanza el objetivo»: 1,36 % mensual (pide 3 %) y caída máxima 23,7 % (pide 15 %). No lo alcanza en ninguna de las dos.
+- Predicción previa: exceso entre -0,2 y +0,5 (salió +0,32), límite inferior bajo 0 (sí), mensual entre 0,8 y 1,4 % (1,36 %), caída
+  entre 15 % y 28,9 % (23,7 %). Todo dentro de lo previsto.
+
+## Lectura
+Hay una señal parecida a la que publicó el estudio, pero demasiado pequeña para distinguirla de la suerte con cuatro años de
+ventana reservada. Probarla de verdad exigiría un test hacia delante con las reglas congeladas y un ejecutor mensual distinto del
+runner actual, que toca `forward/` y solo puede hacerse por orden expresa del dueño; este resultado, por sí solo, no lo justifica.
+
