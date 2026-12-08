@@ -51,10 +51,19 @@ ventana, en el mismo commit que el resultado.
 | 3 | Cerca del máximo de 52 semanas, S&P 1500 (`docs/prereg-maximo-52-semanas.md`) | 8-dic-2026 | Suspende (exceso -0,28 puntos al mes; 5 de 6 condiciones fallan) |
 | 4 | Momentum residual Fama-French, S&P 1500 (`docs/prereg-momentum-residual.md`) | 8-dic-2026 | Suspende solo por la condición 1 (límite inferior -0,69; exceso +0,32); pasa las otras 5 |
 
+## Presupuesto de error (regla de Zenón, 8-dic-2026)
+Las ideas 1 a 4 se examinaron con nivel 1 - 0,05 / N (95 %, 97,5 %, 98,33 %, 98,75 %). Esa regla gasta 5 %, 2,5 %, 1,7 %...
+y la suma no converge (serie armónica): con 4 ideas la cota del riesgo de aprobar una idea falsa por suerte ya era de 10,4 %, y con
+20 llegaría a 18 %. Se corrige solo hacia delante: desde N=5 la idea N gasta 0,05 / (N · (N + 1)) y el nivel de un solo lado es
+1 - 0,05 / (N · (N + 1)): N=5 99,83 %, N=6 99,88 %, N=10 99,95 %, N=20 99,99 %. Esa serie suma 1 % en total de N=5 en adelante, pase
+lo que pase, así que la cota total queda en 10,4 % + 1 % = 11,4 % para siempre. Es la cota del peor caso: las otras condiciones la
+rebajan. Los niveles de las ideas 1 a 4 no se tocan y ninguno de sus veredictos cambia (todas suspendieron; un nivel más estricto
+solo suspende más). Vale también para el control al azar (condición 5) de las ideas de acciones.
+
 ## Condiciones para aprobar (todas a la vez, en la ventana reservada)
 1. **Resultado neto positivo con margen.** R medio neto por operación, escenario central, y el límite inferior del intervalo
-   (remuestreo de días enteros, semilla de `backtest/run.py`) por encima de 0. El nivel del intervalo es 1 - 0,05 / N de un solo
-   lado: 95 % con N=1, 99 % con N=5, 99,75 % con N=20. Hasta N=10 se usan 10.000 remuestreos; a partir de N=11, 100.000.
+   (remuestreo de días enteros, semilla de `backtest/run.py`) por encima de 0. El nivel del intervalo es de un solo lado y
+   depende de N (ver «Presupuesto de error»). Remuestreos: 10.000 con N de 1 a 4, 100.000 de N=5 a N=14, 1.000.000 desde N=15.
 2. **Aguanta el doble de coste.** En el escenario alto la media sigue siendo positiva.
 3. **Muestra suficiente.** Al menos 1.000 operaciones y 300 días con operación en la ventana reservada. Si no llega, el veredicto es
    «no concluyente», nunca «aprobada».
