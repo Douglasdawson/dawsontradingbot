@@ -145,8 +145,11 @@ def decisions(D, members):
             dv = sum((D.cf[s][j] or 0.0) * D.v[s][j] for j in range(m - 19, m + 1)) / 20.0
             if dv < 5e6:
                 continue
-            elig[s] = SIGNAL(D, s, m)
-        out.append((m, m + 1, elig))
+            v = SIGNAL(D, s, m)
+            if v is not None:                   # a signal may need more history than the 252-session filter (backtest/resmom.py)
+                elig[s] = v
+        if elig:
+            out.append((m, m + 1, elig))
     return out
 
 
