@@ -64,9 +64,11 @@ class Exposure(unittest.TestCase):
 
     def test_the_cap_blocks_the_order_that_passes_it_and_lets_the_one_that_fits(self):
         new = {"shares": 10, "entry": 400.0, "max_loss": 40}
-        why = R.daily_block({}, self.DAY, new, CFG, held=6500.0)
+        cfg = R.effective_config(CFG, tempfile.mkdtemp(), 100000.0)                  # 10 % of the capital = 10 000 USD
+        why = R.daily_block({}, self.DAY, new, cfg, held=6500.0)
         self.assertTrue(why.startswith("exposure:"), why)
-        self.assertEqual(R.daily_block({}, self.DAY, new, CFG, held=6000.0), "")      # 10 000 exactly fits
+        self.assertEqual(R.daily_block({}, self.DAY, new, cfg, held=6000.0), "")      # 10 000 exactly fits
+        self.assertEqual(R.daily_block({}, self.DAY, new, CFG, held=99999.0), "")     # no capital known, no exposure rule
 
 
 class Forward(unittest.TestCase):

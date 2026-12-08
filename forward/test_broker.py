@@ -181,12 +181,12 @@ class Api(unittest.TestCase):
 class FakeBroker:
     """Duck-typed stand-in for the runner tests. Knobs: ok/fatal (check), fail_submit (BrokerError or any
     exception), exists (an order the broker holds although our POST's answer was lost), reconcile_failures."""
-    def __init__(self, ok=True, fatal=False, fail_submit=None, exists=False, reconcile_failures=0, left=None):
-        self.ok, self.fatal, self.fail_submit, self.exists = ok, fatal, fail_submit, exists
+    def __init__(self, ok=True, fatal=False, fail_submit=None, exists=False, reconcile_failures=0, left=None, equity=100000.0):
+        self.ok, self.fatal, self.fail_submit, self.exists, self.equity = ok, fatal, fail_submit, exists, equity
         self.reconcile_failures, self.left, self.calls = reconcile_failures, left or [], []
 
     def check(self):
-        return {"ok": self.ok, "equity": 100000.0, "error": "" if self.ok else "not a paper account", "fatal": self.fatal}
+        return {"ok": self.ok, "equity": self.equity, "error": "" if self.ok else "not a paper account", "fatal": self.fatal}
 
     def submit(self, order, day, sym):
         self.calls.append(("submit", sym))
@@ -318,6 +318,23 @@ class RunnerWithBroker(unittest.TestCase):
         self.tick("2026-10-19 10:16", Peek())
         row = seen[("2026-10-19", "TSLA")]
         self.assertEqual(row["broker"], {"cid": "fwd-2026-10-19-TSLA", "attempts": 0})
+
+    def test_the_capital_is_the_accounts_equity_and_every_limit_a_percentage_of_it(self):
+        row = self.tick("2026-10-19 10:16", FakeBroker(equity=100000.0))
+        self.assertEqual((row["shares"], row["capital"]), (8, 100000.0))          # the old 50 USD loss cap
+        self.home = os.path.join(self.tmp, "home2")
+        row = self.tick("2026-10-19 10:16", FakeBroker(equity=200000.0))
+        self.assertEqual((row["shares"], row["capital"]), (16, 200000.0))         # the cap doubled with the capital: 100 USD
+        eff = R._json(os.path.join(self.home, "config.effective.json"))
+        self.assertEqual((eff["budget"], eff["max_loss_per_trade_usd"], eff["max_daily_loss_usd"], eff["max_order_usd"],
+                          eff["max_exposure_usd"], eff["max_position_pct"]), (200000.0, 100.0, 500.0, 8000.0, 20000.0, 3.75))
+
+    def test_without_equity_there_are_no_new_entries_instead_of_sizing_with_the_files_5000(self):
+        b = FakeBroker(equity=None)
+        self.assertIsNone(R.tick(datetime.datetime(2026, 10, 19, 10, 16), ["TSLA"], CFG, self.home, self.off,
+                                 log=lambda *_: None, broker=b).get(("2026-10-19", "TSLA")))
+        b.equity = 100000.0
+        self.assertEqual(self.tick("2026-10-19 10:17", b)["status"], "open")      # back: it trades on the next pass
 
     def test_a_transient_check_failure_blocks_new_orders_but_not_the_flatten(self):
         b = FakeBroker()

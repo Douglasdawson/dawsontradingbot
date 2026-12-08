@@ -299,6 +299,23 @@ def provenance(cfg_path, symbols):
     return {"code": code_fingerprint(), "cfg": cfg, "symbols": list(symbols)}
 
 
+def effective_config(cfg_path, root, equity):
+    """The skills read dollars; the rule is percentages of the account's equity. Writes config.effective.json (the base
+    config.json with budget and every dollar limit derived from `equity`) and returns its path."""
+    cfg = _json(cfg_path)
+    usd = lambda pct: round(equity * pct / 100, 2)
+    cfg.update(budget=round(equity, 2), max_loss_per_trade_usd=usd(RISK_PCT), max_daily_loss_usd=usd(DAY_LOSS_PCT),
+               max_position_pct=POSITION_PCT, max_order_usd=usd(ORDER_PCT), max_exposure_usd=usd(EXPOSURE_PCT))
+    os.makedirs(root, exist_ok=True)
+    path = os.path.join(root, "config.effective.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, path)
+    return path
+
+
 def held_usd(rows, day, positions, sent=()):
     """USD of shares held right now, valued at today's planned entries. `positions` is the broker's list; None (no
     broker, or it did not answer) counts every open row of today, which errs on the safe side. `sent` = symbols whose
@@ -316,13 +333,14 @@ def held_usd(rows, day, positions, sent=()):
 
 def daily_block(rows, day, new, cfg_path, held=0.0):
     """The day limits across symbols (the risk skill sizes each order alone). -> reason, or '' when it fits."""
-    add = float(new.get("shares") or 0) * float(new.get("entry") or 0)
-    if held + add > EXPOSURE_CAP + 1e-9:
-        return "exposure: %.0f USD held + %.0f new would pass the %.0f USD cap" % (held, add, EXPOSURE_CAP)
     try:
         lim = _json(cfg_path)
     except (OSError, ValueError):
         return ""
+    add = float(new.get("shares") or 0) * float(new.get("entry") or 0)
+    cap = lim.get("max_exposure_usd")          # only the effective config has it (no broker, no equity, no cap)
+    if cap is not None and held + add > cap + 1e-9:
+        return "exposure: %.0f USD held + %.0f new would pass the %.0f USD cap (%s %% of the capital)" % (held, add, cap, EXPOSURE_PCT)
     today = [r for (d, _), r in rows.items() if d == day.isoformat() and r.get("status") in ("open", "settled")]
     cap = lim.get("max_trades_per_day")
     if cap is not None and len(today) >= cap:
@@ -480,6 +498,14 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
             if not can_send:                 # transient or blocked: no new orders, but flatten/reconcile still run
                 log("broker not ready this pass (no new orders): %s" % bk["error"])
     prov = provenance(cfg_path, symbols)
+    size_cfg, no_capital = cfg_path, False
+    if broker:                               # the capital is the account's equity: one number, every limit a percentage
+        eq = bk.get("equity")
+        if eq and eq > 0:
+            size_cfg = effective_config(cfg_path, root, eq)
+        else:
+            no_capital = True                # sizing with the file's old 5 000 USD would be wrong: no new entries this pass
+            log("no equity from the broker this pass: no new entries")
 
     if broker:
         changed |= flatten_due(rows, broker, now_et, now_utc, log)      # first: it is time critical and needs no Yahoo
@@ -500,7 +526,7 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
         before = datetime.datetime.combine(day, E.parse_hhmm(cfg["no_entries_before"], "no_entries_before"))
         cutoff = E.early_cutoff(day, E.parse_hhmm(cfg["no_entries_after"], "no_entries_after"),
                                 datetime.datetime.combine(day, sess[1]))
-        for sym in symbols:
+        for sym in ([] if no_capital else symbols):
             key = (today, sym)
             if key in rows or now_et < before:
                 continue
@@ -514,7 +540,9 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
                     res = None
                     seen[sym] = {"status": "no-data", "reason": str(e)}
                 if res and res["status"] == "triggered":
-                    row = chain(sym, day, res, cfg_path, cfg, now_utc, root, offline, chart=chart)
+                    row = chain(sym, day, res, size_cfg, cfg, now_utc, root, offline, chart=chart)
+                    if size_cfg != cfg_path:
+                        row["capital"] = _json(size_cfg)["budget"]       # the equity this decision was sized on
                     row["run"] = prov
                     if row["status"] == "open":
                         positions = None
@@ -523,7 +551,7 @@ def tick(now_et, symbols, cfg_path, root, offline=None, log=print, broker=None):
                                 positions = broker.positions()
                             except Exception as e:      # unknown: count the journal's open rows instead
                                 log("positions unavailable (%s): exposure counted from the journal" % type(e).__name__)
-                        why = daily_block(rows, day, row, cfg_path, held=held_usd(rows, day, positions, sent))
+                        why = daily_block(rows, day, row, size_cfg, held=held_usd(rows, day, positions, sent))
                         if why:
                             row.update(status="blocked", reason="risk: " + why)
                     if row["status"] == "open" and broker:
@@ -638,7 +666,13 @@ def ping(url, fail, log=print):
 
 POLL = 60
 SLIP = 0.30                 # USD a share: the measured entry slippage (27 c in 12 trades) plus a cent or two
-EXPOSURE_CAP = 10000.0      # USD held at once across symbols; in code, not config.json (the volume copy never updates)
+# The capital is the account's equity, read from the broker every pass; every limit is a percentage of it. They live in the
+# code, not in config.json (the volume copy never updates). At 100 000 USD they are the old 50 / 250 / 3 750 / 4 000 USD.
+RISK_PCT = 0.05             # max loss per trade
+DAY_LOSS_PCT = 0.25         # max loss per day
+POSITION_PCT = 3.75         # one position
+ORDER_PCT = 4.0             # one order
+EXPOSURE_PCT = 10.0         # held at once across symbols
 
 
 def pause(t0, period=POLL, now=time.monotonic, sleep=time.sleep):

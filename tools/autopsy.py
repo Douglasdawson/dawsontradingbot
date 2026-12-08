@@ -142,6 +142,17 @@ def real_side(S, row):
     return out
 
 
+def cfg_of(S, row):
+    """The limits one decision was sized with: the snapshot's config.json, or, from the day the capital became the account's
+    equity (the row carries `capital`), the same percentages of that capital."""
+    c = dict(S["cfg"])
+    cap = row.get("capital")
+    if cap:
+        c.update(budget=cap, max_loss_per_trade_usd=round(cap * R.RISK_PCT / 100, 2), max_position_pct=R.POSITION_PCT,
+                 max_order_usd=round(cap * R.ORDER_PCT / 100, 2))
+    return c
+
+
 def record(S, row):
     d, sym = row["date"], row["symbol"]
     day = datetime.date.fromisoformat(d)
@@ -189,7 +200,7 @@ def record(S, row):
         "tm": dict(row.get("tm") or {}, verdict=tm.get("verdict"), hist=row.get("hist")),
         "size": {"shares": row["shares"], "why": order.get("why"), "value": round(row["shares"] * row["entry"], 2),
                  "max_loss": row.get("max_loss"),
-                 "if_only_loss_cap": int(S["cfg"]["max_loss_per_trade_usd"] // rps) if S["cfg"].get("max_loss_per_trade_usd") else None},
+                 "if_only_loss_cap": int(cfg_of(S, row)["max_loss_per_trade_usd"] // rps) if cfg_of(S, row).get("max_loss_per_trade_usd") else None},
         "risk": {"verdict": row.get("verdict"), "info": verdict.get("info"), "cash_after": risk.get("cash_after"),
                  "saw_today": risk.get("today")},
         "data": {f: {"same_entry": sh[f].get("same_entry"), "at": sh[f]["trigger"].get("at"), "price": sh[f]["trigger"].get("price")}
@@ -203,7 +214,7 @@ def record(S, row):
     check("target = entry + 2 x risk", abs(row["target"] - (row["entry"] + 2 * rps)) < 0.011,
           "entry %s + 2 x %s = %.2f, target %s" % (row["entry"], rps, row["entry"] + 2 * rps, row["target"]))
     check("signal bar closed above the range high", row["entry"] > orr["high"], "%s > %s" % (row["entry"], orr["high"]))
-    c = S["cfg"]
+    c = cfg_of(S, row)
     check("planned loss within the per-trade cap", (row.get("max_loss") or 0) <= c.get("max_loss_per_trade_usd", 1e9) + 1e-9,
           "%s <= %s" % (row.get("max_loss"), c.get("max_loss_per_trade_usd")))
     cap = c.get("budget", 0) * c.get("max_position_pct", 100) / 100
