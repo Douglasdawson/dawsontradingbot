@@ -69,9 +69,9 @@ equivalente en dólares por día.
 operación) y un 43 % anual compuesto. Hay dos niveles, que se informan por separado:
 - **Aprobada**: cumple las seis condiciones de arriba. Significa que hay ventaja real después de costes.
 - **Alcanza el objetivo**: además, en la ventana reservada el resultado mensual medio neto es de al menos un 3 % y la caída
-  máxima de la cartera no pasa del 20 %. El tamaño de posición y el apalancamiento (por defecto ninguno) se declaran antes de correr;
-  no se sube el tamaño después de ver el resultado para llegar al 3 %. El 20 % es una propuesta que el dueño puede cambiar
-  antes de la próxima idea, nunca después de ver su resultado.
+  máxima de la cartera no pasa del 15 %. El tamaño de posición y el apalancamiento (por defecto ninguno) se declaran antes de correr;
+  no se sube el tamaño después de ver el resultado para llegar al 3 %. El 15 % lo fijó el dueño el 8-dic-2026 (la
+  propuesta era 20 %); solo se cambia antes de la próxima idea, nunca después de ver su resultado.
 Una idea puede estar aprobada sin alcanzar el objetivo: se anota y no pasa al bot por eso solo.
 Referencia con las dos ideas ya cerradas, en 2023 a 2026: comprar y mantener los 5 ETF, 14 % anual (1,1 % al mes); la regla de
 tendencia, 9 % anual (0,7 % al mes); la ruptura del rango, negativa con el coste medido. Ninguna se acerca al 3 % mensual.
