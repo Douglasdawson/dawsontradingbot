@@ -28,6 +28,14 @@ DESIGN_END, RESERVED_START = "2022-12-31", "2023-01-03"
 COMM = 0.0035
 SCEN = {"central": (0.0007, 0.0002), "alto": (0.0014, 0.0004)}
 REPS = 10000
+ALPHA = 0.025                # one-sided level of conditions 1 and 5: 0.05 / N (N = hits on the reserved window, docs/examen-estrategias.md)
+
+
+def signal_12_1(D, s, m):
+    return D.cf[s][m - 21] / D.cf[s][m - 252] - 1.0
+
+
+SIGNAL = signal_12_1         # backtest/high52.py swaps it for another ranking signal
 
 
 def tickers(pitdir):
@@ -137,7 +145,7 @@ def decisions(D, members):
             dv = sum((D.cf[s][j] or 0.0) * D.v[s][j] for j in range(m - 19, m + 1)) / 20.0
             if dv < 5e6:
                 continue
-            elig[s] = D.cf[s][m - 21] / D.cf[s][m - 252] - 1.0
+            elig[s] = SIGNAL(D, s, m)
         out.append((m, m + 1, elig))
     return out
 
@@ -257,8 +265,8 @@ def report(datadir, pitdir, which):
         if name == "central":
             rnd = random.Random("%d-mom-boot" % B.SEED)
             boots = sorted(mean([rnd.choice(exc) for _ in exc]) for _ in range(REPS))
-            lb = boots[int(0.025 * REPS)]
-            print("   bootstrap of months: 97.5%% one-sided lower bound of the mean excess %+.3f pts (needs > 0)" % (100 * lb))
+            lb = boots[int(ALPHA * REPS)]
+            print("   bootstrap of months: %.2f%% one-sided lower bound of the mean excess %+.3f pts (needs > 0)" % (100 * (1 - ALPHA), 100 * lb))
             # gross returns per stock and period for the control and the drop-top-10 check
             gross = {}
             for k in per:
@@ -284,7 +292,7 @@ def report(datadir, pitdir, which):
                     vals, n, mu = pools[k]
                     tot += mean(rnd.sample(vals, n)) - mu
                 worse += tot / len(per) < rule_gx
-            print("   control: gross mean excess of the rule %+.3f pts beats %.1f%% of %d random baskets (needs >= 97.5%%)" % (100 * rule_gx, 100.0 * worse / REPS, REPS))
+            print("   control: gross mean excess of the rule %+.3f pts beats %.1f%% of %d random baskets (needs >= %.2f%%)" % (100 * rule_gx, 100.0 * worse / REPS, REPS, 100 * (1 - ALPHA)))
             contrib = {}
             for k in per:
                 for s in pick_m[k]:
