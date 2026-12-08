@@ -61,3 +61,37 @@ expresa del dueño. Si suspende o no concluye: se cierra sin segunda ronda y el 
 ## Limitaciones declaradas
 Pertenencia reconstruida desde Wikipedia (deriva de +24 y +17 en S&P 400 y 600); 47 meses de ventana reservada, así que
 cualquier aprobado es débil; sin residuos de factores; 2023 a 2026 con un régimen concreto; costes medidos en acciones grandes.
+
+## Resultado (ventana reservada abierta UNA vez el 8-dic-2026, con `backtest/momentum.py` commiteado antes: `4738fd4`)
+Datos: Alpaca, velas diarias ajustadas, 2.083 de los 2.094 valores del universo (11 sin datos, 1 rechazado por la API: UAA/UA);
+1.307 elegibles al mes de media (mínimo 1.130). La primera orden fue el 1-feb-2017 (hacen falta 252 sesiones de historia, no
+ene-2017 como se escribió). Ventana reservada: 3-ene-2023 a 7-dic-2026, 47 meses completos. Comprobación previa con el diseño
+(2017-2022): la regla perdía frente al universo (-0,12 puntos al mes), con una caída máxima del 44 % en los dos.
+
+| Reservada, 2023 a 2026 | Regla | Universo igual peso |
+|---|---|---|
+| Rentabilidad mensual neta media (central) | 1,30 % | 1,04 % |
+| Rentabilidad anual compuesta | 14,1 % | 11,8 % |
+| Caída máxima diaria | 28,9 % | 23,4 % |
+
+| Condición | Resultado | |
+|---|---|---|
+| 1. Límite inferior (97,5 %) del exceso medio > 0 | exceso medio +0,26 puntos al mes, límite inferior -0,95 | **NO** |
+| 2. Exceso positivo con costes dobles | +0,24 puntos | sí |
+| 3. Muestra: 40 meses y 1.000 operaciones | 47 meses, 8.544 operaciones | sí |
+| 4. Exceso positivo en 3 de 4 años | 2023 +0,14, 2024 +0,85, 2025 -0,00, 2026 +0,04 | sí, por un pelo |
+| 5. Mejor que el 97,5 % de carteras al azar | 99,2 % | sí |
+| 6. Sin las 10 acciones que más aportaron | exceso -0,01 puntos | **NO** |
+
+- Las 10 que sostienen el resultado: AMD, ANF, CRS, FIX, LITE, MRNA, MU, SMCI, STX, WDC (casi todo chips, memoria y almacenamiento).
+  El exceso de 2024 (+0,85) es el grueso de todo lo ganado.
+- Costes: unos 0,03 % mensual de la cartera, no son el problema.
+- **Veredicto: SUSPENDE** (condiciones 1 y 6). Se cierra sin segunda ronda; el contador del examen queda en 2.
+- Nivel «alcanza el objetivo»: 1,30 % mensual (pide 3 %) y caída máxima 28,9 % (pide 15 %). No lo alcanza en ninguna de las dos.
+- Predicción previa: exceso entre 0,1 y 0,6 (salió 0,26), límite inferior bajo 0 (sí), lejos del 3 % (sí), caída por encima de 15 %
+  (sí). Estaba dentro de lo previsto.
+
+## Lectura
+La regla ganó algo más que el universo, pero con 47 meses esa diferencia no se distingue de la suerte, y desaparece sin las diez
+acciones del auge de los chips de 2024. No es una ventaja general del momentum en este periodo, y en el diseño (2017 a 2022) perdía.
+
