@@ -1,8 +1,7 @@
-# Pre-registro: tendencia mensual sobre 5 ETF (BORRADOR, pendiente del visto bueno del dueño; 8-dic-2026)
+# Pre-registro: tendencia mensual sobre 5 ETF (APROBADO por el dueno el 8-dic-2026 con estos numeros, antes de descargar datos)
 
 Desarrolla `docs/propuesta-tendencia-diaria.md` y pasa por el examen de `docs/examen-estrategias.md`. Se escribe y se commitea
-ANTES de descargar ningún dato de estos ETF. No toca `forward/` ni el test en marcha. Hasta que el dueño apruebe los números de
-abajo (universo y umbrales), no se descarga nada. Cambiar algo después de ver resultados invalida el pre-registro: se anota aquí
+ANTES de descargar ningún dato de estos ETF. No toca `forward/` ni el test en marcha. El dueno aprobo los numeros de abajo (universo y umbrales) el 8-dic-2026; los datos se descargan despues de este commit. Cambiar algo después de ver resultados invalida el pre-registro: se anota aquí
 con fecha y esa idea queda «contaminada».
 
 ## Qué pregunta responde (y cuál NO)
