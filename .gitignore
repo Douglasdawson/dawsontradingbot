@@ -4,3 +4,6 @@ PRODUCT.md
 .impeccable/
 __pycache__/
 DESIGN.md
+
+# local secrets (the repo is public)
+.env
