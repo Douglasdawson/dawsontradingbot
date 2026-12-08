@@ -104,13 +104,44 @@ class Panel(unittest.TestCase):
         code, ctype, body = get(self.port, "/api/state")
         doc = json.loads(body)
         self.assertEqual((code, ctype), (200, "application/json"))
-        self.assertEqual(set(doc), {"files", "server_time", "dir", "heartbeat_max_age", "paths", "symbols"})
+        self.assertEqual(set(doc), {"files", "server_time", "dir", "heartbeat_max_age", "paths", "symbols", "marcador"})
         self.assertEqual(doc["heartbeat_max_age"], P.HEARTBEAT_MAX_AGE)
         self.assertEqual(doc["paths"]["risk"], "state/risk.json")
         self.assertIn("TSLA", doc["symbols"])          # forward/symbols.txt, comments stripped
         self.assertNotIn("GOOGL", [t for t in doc["symbols"] if t.startswith("(")])
         self.assertIsNone(doc["files"]["journal"])
         self.assertEqual(doc["files"]["config"]["data"], {"budget": 5000})   # the contact line never leaves the server
+        self.assertIsNone(doc["files"]["coverage"])
+        self.assertEqual(doc["paths"]["coverage"], "coverage.json")
+        self.assertEqual(doc["marcador"]["sessions_goal"], 10)   # no journal: the scoreboard exists and is empty, never an error
+        self.assertEqual(doc["marcador"]["blocks"], [])
+
+    def test_effective_config_gets_the_same_contact_scrub(self):
+        with open(os.path.join(P.TRADER_DIR, "config.effective.json"), "w") as fh:
+            json.dump({"budget": 100020.11, "max_exposure_usd": 10002.01, "sec_user_agent": "someone@example.com"}, fh)
+        body = get(self.port, "/api/state")[2]
+        self.assertEqual(json.loads(body)["files"]["effective"]["data"], {"budget": 100020.11, "max_exposure_usd": 10002.01})
+        self.assertNotIn(b"someone@example.com", body)
+
+    def test_marcador_splits_codes_attributes_no_signal_rows_by_date_and_serves_coverage(self):
+        rows = [{"date": "2026-12-01", "symbol": "OLD", "status": "settled", "R": 1.0, "pnl": 1.0, "outcome": "target"},   # before the test
+                {"date": "2026-12-02", "symbol": "A", "status": "settled", "R": 1.0, "pnl": 10.0, "outcome": "target", "entry_at": "2026-12-02T14:40:00Z",
+                 "run": {"code": "c1"}, "tm": {"p_target": 0.4}, "broker": {"id": "x", "status": "filled", "R": 1.0, "pnl": 9.0}},
+                {"date": "2026-12-02", "symbol": "B", "status": "no_trade"},                                               # no `run`: takes c1 by date
+                {"date": "2026-12-03", "symbol": "C", "status": "settled", "R": -1.0, "pnl": -10.0, "outcome": "stop", "entry_at": "2026-12-03T14:40:00Z",
+                 "run": {"code": "c2"}, "tm": {"p_target": 0.3}, "broker": {"id": "y", "status": "filled", "R": -1.0, "pnl": -11.0}}]
+        with open(os.path.join(P.TRADER_DIR, "journal.jsonl"), "w") as fh:
+            fh.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        with open(os.path.join(P.TRADER_DIR, "coverage.json"), "w") as fh:
+            json.dump({"2026-12-02": 365, "_expected_2026-12-02": 395, "2026-12-03": 395, "_expected_2026-12-03": 395}, fh)
+        doc = json.loads(get(self.port, "/api/state")[2])
+        m = doc["marcador"]
+        self.assertNotIn("error", m)
+        self.assertEqual(m["excluded_rows"], 1)
+        self.assertEqual([(b["code"], b["trades"]) for b in m["blocks"]], [("c1", 1), ("c2", 1)])
+        self.assertEqual(sorted(m["blocks"][0]["days"]), ["2026-12-02"])
+        self.assertEqual(doc["files"]["coverage"]["data"]["2026-12-02"], 365)
+        self.assertEqual(m["blocks"][0]["code"], "c1")
 
 
 if __name__ == "__main__":

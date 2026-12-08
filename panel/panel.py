@@ -18,11 +18,19 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+try:
+    import marcador   # the scoreboard numbers live in one place (tools/marcador.py); the CLI prints the same
+except ImportError:   # the panel must still start without it
+    marcador = None
+
 FILES = {
     "watchlist": "watchlist.json", "entry": "entry.json", "plan": "plan.json", "timemachine": "timemachine.json",
     "orders": "orders.json", "risk": "state/risk.json", "broker": "state/broker.json", "news": "state/news.json",
     "alerts": "alerts.json", "alerts_state": "state/alerts.json", "prices": "prices.json", "config": "config.json",
     "journal": "journal.jsonl", "heartbeat": "heartbeat.json", "watch": "watch.json",
+    "coverage": "coverage.json", "effective": "config.effective.json",   # tick coverage per session; the limits the bot really applies
 }
 TRADER_DIR = "trader"
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")  # next to this file, never the cwd
@@ -54,7 +62,7 @@ def load(name):
 def watch_symbols():
     """The forward watchlist, so Hoy can list values before the runner's first tick of the day."""
     try:
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "forward", "symbols.txt"), encoding="utf-8") as fh:
+        with open(os.path.join(HERE, "..", "forward", "symbols.txt"), encoding="utf-8") as fh:
             return [t.upper() for line in fh for t in line.split("#")[0].split()]
     except OSError:
         return []
@@ -62,11 +70,21 @@ def watch_symbols():
 
 def state():
     doc = {k: load(k) for k in FILES}
-    cfg = (doc.get("config") or {}).get("data") or {}
-    cfg.pop("sec_user_agent", None)  # holds a name and email; the page has no use for it
+    for k in ("config", "effective"):   # effective is a copy of config with the dollar limits derived from the equity
+        cfg = (doc.get(k) or {}).get("data")
+        if isinstance(cfg, dict):
+            cfg.pop("sec_user_agent", None)  # holds a name and email; the page has no use for it
     home = os.path.expanduser("~")
     shown = os.path.abspath(TRADER_DIR)
-    return {"files": doc, "server_time": time.time(), "heartbeat_max_age": HEARTBEAT_MAX_AGE, "paths": FILES, "symbols": watch_symbols(), "dir": ("~" + shown[len(home):]) if shown.startswith(home + os.sep) else shown}
+    now = time.time()
+    sb = None
+    if marcador:
+        try:
+            sb = marcador.summary({"server_time": now, "files": doc})
+        except Exception as e:   # a scoreboard bug must not blank the rest of the panel; the page says it is unavailable
+            sb = {"error": type(e).__name__}
+    return {"files": doc, "server_time": now, "heartbeat_max_age": HEARTBEAT_MAX_AGE, "paths": FILES, "symbols": watch_symbols(), "marcador": sb,
+            "dir": ("~" + shown[len(home):]) if shown.startswith(home + os.sep) else shown}
 
 
 class Handler(BaseHTTPRequestHandler):

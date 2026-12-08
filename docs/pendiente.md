@@ -11,7 +11,10 @@
 - Commits in this public repo carry the owner's email.
 - `config.json` is copied to the volume only if missing: later edits in the repo do not reach production.
 - Journal does not store MAE/MFE or the bars; no retention policy for `days/`.
-- Panel findings from the 2026-12-02 audit (open-symbol in "Hoy", stale watch age, unescaped sinks, security headers) are with the panel session.
+- Panel: the four findings of the 2026-12-02 audit are fixed (commits 1049d46 and c6ba725). The Marcador tab, the grouped Hoy, the effective limits in Reglas and the real-money curve with the 250 USD stop shipped on 2026-12-08.
+- Panel: three facts are not in any file, so the Marcador says "not verifiable" or shows nothing: positions held overnight, the exit time of a trade, the live price of an open position. Proposal with the cost of each: `docs/propuesta-visibilidad-vigia.md` (touches `forward/`, owner's order).
+- `tools/marcador.py` (`last_closed`, `sessions_done`) assumes fixed EST and no holiday calendar: right until 15 Dec 2026, revisit before 24 Dec, before DST or before the 60-session extension. The panel inherits the same ceiling.
+- Coverage in `coverage.json` counts one per successful pass, not per distinct minute, so a runner faster than 60 s can read above 100 %. The panel says so; the Telegram formula is unchanged.
 - Data shadow: recompute the Time Machine on Alpaca bars (`--offline`) to see how much `p_target` moves.
 - Decision after the backtests (ORB closed, test continues as pipeline validation, no 60-session extension for this rule): `docs/decision-2026-12-02.md`.
 - Autopsy of the first 3 sessions (`docs/autopsia-sesiones.md`), proposals only, all touch `forward/`:

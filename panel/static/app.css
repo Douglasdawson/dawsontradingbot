@@ -139,7 +139,7 @@ td.sym { font-weight: 600; font-family: var(--mono); }
 td.origin { color: var(--faint); font-size: var(--t-xs); font-family: var(--mono); }
 tr:last-child td { border-bottom: 0; }
 .verdict { display: inline-block; padding: 0.1rem var(--s2); border-radius: var(--r-ctl); font-weight: 600; font-size: var(--t-sm); }
-.verdict.PASS { background: var(--pass-bg); color: var(--pass); } .verdict.BLOCK { background: var(--block-bg); color: var(--block); }
+.verdict.PASS { background: var(--pass-bg); color: var(--pass); } .verdict.BLOCK { background: var(--block-bg); color: var(--block); } .verdict.NA { background: var(--sunken); color: var(--muted); }
 ul.plain { margin: var(--s2) 0 0; padding-left: 1.1rem; color: var(--muted); max-width: 65ch; }
 
 /* tabs (forward test) */
@@ -170,6 +170,8 @@ details.line > dl dd { text-align: left; }
 .line .fig { text-align: right; font-weight: 600; white-space: nowrap; }
 .quiet .line > summary, .quiet > .line { padding-top: var(--s2); padding-bottom: var(--s2); min-height: 2.5rem; }
 .quiet .what b, .quiet .fig { font-weight: 400; color: var(--muted); }
+.line.crit { grid-template-columns: minmax(0, 1fr) auto; }   /* a rule and its state word: no ticker column */
+button.linkbtn { font: inherit; min-height: 2.75rem; color: var(--accent); background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .dayhead { display: flex; justify-content: space-between; align-items: baseline; margin: var(--s6) 0 0; padding-bottom: var(--s2); font-size: var(--t-sm); font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line-strong); }
 .dayhead + ul.rows { margin-top: 0; border-top: 0; }
 progress { width: 100%; max-width: 24rem; height: 0.5rem; accent-color: var(--accent); }
@@ -188,6 +190,7 @@ button.plain { font: inherit; font-size: var(--t-sm); min-height: 2.5rem; paddin
 .curve .grid { stroke: var(--line); } .curve .zero { stroke: var(--line-strong); }
 .curve polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .curve circle { fill: var(--accent); }
+.curve .stop { stroke: var(--block); stroke-dasharray: 5 4; } .curve text.stoplab { fill: var(--block); }
 .curve text.end { fill: var(--ink); font-weight: 600; }
 
 /* rules */
@@ -198,6 +201,7 @@ dl.gloss dd { text-align: left; }
 @media (max-width: 40rem) {
   .line, details.line > summary { grid-template-columns: 3.75rem minmax(0, 1fr); }
   .line .fig, details.line > summary .fig { grid-column: 2; text-align: left; }
+  .line.crit { grid-template-columns: minmax(0, 1fr); } .line.crit .fig { grid-column: 1; }
   details.line > dl, details.line > p { margin-left: 0; }
   details.line > dl { grid-template-columns: 1fr; gap: 0; } details.line > dl dd { margin-bottom: var(--s2); }
   dl.gloss { grid-template-columns: 1fr; gap: 0; } dl.gloss dd { margin-bottom: var(--s3); }
@@ -215,4 +219,9 @@ dialog::backdrop { background: oklch(0.2 0.02 255 / 0.45); }
 .pal-hint { margin: 0; padding: var(--s2) var(--s4); font-size: var(--t-xs); color: var(--faint); border-top: 1px solid var(--line); }
 .pal-empty { padding: var(--s3); color: var(--muted); cursor: default; }
 
+@media (pointer: coarse) {   /* touch: no keyboard to open the palette (the tabs already navigate) and 44 px targets */
+  .kbd-btn { display: none; }
+  .seg button, button.plain { min-height: 2.75rem; }
+  .skip { padding: var(--s3); }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

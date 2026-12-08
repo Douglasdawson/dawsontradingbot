@@ -50,6 +50,30 @@ class Marcador(unittest.TestCase):
         self.assertIn("PARAR", txt)                                   # -255 cumulative is past the -250 stop
         self.assertNotIn(chr(0x2014), txt)
 
+    def test_attribute_drops_rows_before_the_test_and_gives_no_signal_rows_the_code_of_their_day(self):
+        rs = [{"date": "2026-12-01", "symbol": "OLD", "status": "settled"},
+              row("2026-12-02", "A", "c1", 1.0, 1.0, 5.0, 5.0, "target", 0.4),
+              {"date": "2026-12-02", "symbol": "B", "status": "no_trade"},
+              {"date": "2026-12-03", "symbol": "C", "status": "no_trade"}]          # a day with no entry has no code at all
+        codes, excluded = M.attribute(rs)
+        self.assertEqual(excluded, 1)
+        self.assertEqual({k: len(v) for k, v in codes.items()}, {"c1": 2, "sin codigo": 1})
+
+    def test_coverage_uses_the_notify_formula_for_closed_sessions_of_the_test_only(self):
+        cov = {"2026-12-02": 365, "_expected_2026-12-02": 395, "2026-12-03": 100, "_expected_2026-12-03": 215,
+               "2026-12-08": 50, "2026-12-01": 300}
+        got = M.coverage(cov, M.last_closed(NOON_UTC_8DEC))                          # the 8th is still open, the 1st is before START
+        self.assertEqual(got, {"2026-12-02": 92.4, "2026-12-03": 46.5})
+
+    def test_summary_flags_the_coverage_stop_and_the_criterion_per_code(self):
+        rs = [row("2026-12-02", "A", "c1", 1.0, 1.0, 5.0, 5.0, "target", 0.4)]
+        files = {"journal": {"data": rs}, "coverage": {"data": {"2026-12-02": 300, "_expected_2026-12-02": 395}}}
+        sm = M.summary({"server_time": NOON_UTC_8DEC, "files": files})
+        self.assertTrue(sm["coverage_stop_hit"])                                      # 76 % is under the 90 % stop
+        self.assertFalse(sm["blocks"][0]["cov_ok"])
+        self.assertEqual(sm["coverage_missing"], ["2026-12-03", "2026-12-04", "2026-12-07"])
+        self.assertIsNone(M.summary({"server_time": NOON_UTC_8DEC, "files": {"journal": {"data": rs}}})["coverage_missing"])   # no file: unknown, not zero
+
 
 if __name__ == "__main__":
     unittest.main()
