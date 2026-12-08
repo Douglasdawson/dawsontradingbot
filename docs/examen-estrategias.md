@@ -63,8 +63,18 @@ ventana, en el mismo commit que el resultado.
 
 ## Lo que se informa siempre, aunque suspenda
 Operaciones, días con operación, R medio por escenario con su intervalo, años positivos, resultado del control barajado y el
-equivalente en dólares por día. Referencia para el objetivo de 50 $ al día: con un riesgo de unos 35 $ por operación (estimación de
-las autopsias), 50 $ son unos 1,4 R de media por día. Es un dato para entender la escala, no una condición de aprobado.
+equivalente en dólares por día. 
+## Objetivo del dueño (fijado el 8-dic-2026, antes de probar la siguiente idea)
+3 % mensual neto de media: unos 3.000 $ al mes sobre 100.000 $ (unos 140 $ al día, unos 4 R al día con 35 $ de riesgo por
+operación) y un 43 % anual compuesto. Hay dos niveles, que se informan por separado:
+- **Aprobada**: cumple las seis condiciones de arriba. Significa que hay ventaja real después de costes.
+- **Alcanza el objetivo**: además, en la ventana reservada el resultado mensual medio neto es de al menos un 3 % y la caída
+  máxima de la cartera no pasa del 20 %. El tamaño de posición y el apalancamiento (por defecto ninguno) se declaran antes de correr;
+  no se sube el tamaño después de ver el resultado para llegar al 3 %. El 20 % es una propuesta que el dueño puede cambiar
+  antes de la próxima idea, nunca después de ver su resultado.
+Una idea puede estar aprobada sin alcanzar el objetivo: se anota y no pasa al bot por eso solo.
+Referencia con las dos ideas ya cerradas, en 2023 a 2026: comprar y mantener los 5 ETF, 14 % anual (1,1 % al mes); la regla de
+tendencia, 9 % anual (0,7 % al mes); la ruptura del rango, negativa con el coste medido. Ninguna se acerca al 3 % mensual.
 
 ## Qué pasa si aprueba
 No va al bot. Pasa a «candidata»: se escribe la regla congelada, se registra el criterio de un test hacia delante con el código
