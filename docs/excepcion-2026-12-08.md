@@ -15,7 +15,7 @@ criterion 1 and close to the 90 % immediate stop, with no downtime at all. One m
 - Nothing else: no change to the entry, the sizing, the limits, the symbols or `config.json`.
 
 ## What it does to the test
-- The code fingerprint in `row.run.code` goes from `6ce8b4a2499b` (since 5 December) to `2b386a9c14e6` (from the 8 December session).
+- The code fingerprint in `row.run.code` goes from `6ce8b4a2499b` (since 5 December) to `2b386a9c14e6`. That hash ran for a few hours of 8 December before market open and no session: it shipped, and was replaced the same morning by `d5a177c08cd8` (`docs/excepcion-2026-12-08-fidelidad.md`), so the first session with the 60 s cadence is 8 December with `d5a177c08cd8`.
   Reports keep the groups separable.
 - Coverage of sessions 2 to 7 December stays at 92.4 % as measured; it is a cadence effect, not an outage. From the first
   session with the new code it should read about 100 %.

@@ -52,8 +52,8 @@ The journal has no exit time, so the exact replay is not possible. Pessimistic b
   `docs/criterio-test.md` takes more sessions.
 
 ## What it does to the test
-- The code fingerprint in `row.run.code` goes from `2b386a9c14e6` (cadence fix, first session 8 December) to `d5a177c08cd8`
-  (first session: the first trading day after this ships). Reports keep the groups separable.
+- The code fingerprint in `row.run.code` goes from `6ce8b4a2499b` (sessions since 5 December; the interim `2b386a9c14e6` of the cadence fix never ran a session) to
+  `d5a177c08cd8` (first session: 8 December, shipped the same morning, before the open). Reports keep the groups separable.
 - The exposure cap and the slippage margin change which trades are sent and their size, so results before and after are not
   pooled for criterion 2. Rows from the new code can show `shares_sized` greater than `shares`.
 - Criterion 3 (calibration of `p_target`) is untouched: the time machine still only informs.
