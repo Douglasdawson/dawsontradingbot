@@ -26,6 +26,16 @@ def sessions():
     return full
 
 
+class Cadence(unittest.TestCase):
+    def test_pause_counts_from_the_start_of_the_pass(self):
+        slept = []
+        self.assertEqual(R.pause(100.0, now=lambda: 105.0, sleep=slept.append), 55.0)   # a 5 s pass sleeps 55 s
+        self.assertEqual(slept, [55.0])
+        slept.clear()
+        self.assertEqual(R.pause(100.0, now=lambda: 175.0, sleep=slept.append), 0.0)    # a pass over 60 s does not sleep
+        self.assertEqual(slept, [])
+
+
 class Forward(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

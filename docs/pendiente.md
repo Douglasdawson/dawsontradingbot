@@ -21,3 +21,4 @@
   - From decision to order the chain takes 2 to 8 s (the Time Machine runs in between; its share is not measured); the wait for the Yahoo bar plus the 60 s poll adds 8 to 66 s. Entry cost from that wait: 14.46 USD in 12 trades.
   - Yahoo revised a live bar after the decision (NVDA 2026-12-03, range low 146.10 to 146.18): store the bars used for each decision.
 - Re-run `tools/autopsy.py` after each remaining session (snapshot outside the repo).
+- Loop cadence fixed on 2026-12-08 by the owner's order (`docs/excepcion-2026-12-08.md`); confirm coverage reads about 100 % in the first session with code `2b386a9c14e6`. Session of 2026-12-07 (Alpaca -100.43 USD, 5 trades, cumulative +21.37 USD before fees) is not in `docs/autopsia-sesiones.md` yet: re-run `tools/autopsy.py`.

@@ -581,6 +581,17 @@ def ping(url, fail, log=print):
         log("healthchecks ping failed: %s" % e)
 
 
+POLL = 60
+
+
+def pause(t0, period=POLL, now=time.monotonic, sleep=time.sleep):
+    """Sleep until `period` seconds after the pass STARTED (not after it ended), so the cadence is 60 s, not 60 s plus the pass."""
+    left = period - (now() - t0)
+    if left > 0:
+        sleep(left)
+    return max(left, 0.0)
+
+
 def daemon(args):
     ticks, err, errors = 0, None, 0
     broker = B.from_env()
@@ -592,6 +603,7 @@ def daemon(args):
         "ON (Alpaca paper)" if broker else "off (simulated only)", "on" if hc else "off", "on" if dc else "off",
         code_fingerprint()), flush=True)
     while True:
+        t0 = time.monotonic()
         alerts = []
         try:
             now_et = E.to_eastern(E.utc_now())
@@ -617,7 +629,7 @@ def daemon(args):
         for a in alerts:
             print("ALERT:", a, flush=True)
         ping(hc, bool(err or alerts))
-        time.sleep(60)
+        pause(t0)
 
 
 def main(argv=None):
