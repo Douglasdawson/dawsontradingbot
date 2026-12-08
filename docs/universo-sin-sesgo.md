@@ -24,3 +24,12 @@ y 7 % de 2024. Un backtest sobre la lista de hoy se pierde esa parte del univers
 - La tabla de Wikipedia puede tener altas o bajas sin anotar. Los cambios de ticker sin cambio de índice no aparecen.
 - Se comprobaron velas DIARIAS. Las de 5 minutos de los valores retirados no se han descargado.
 - Dos valores (NBL y JNPR) tienen datos que terminan 8 a 10 días antes de su baja del índice.
+
+## Ampliación a S&P 400 y S&P 600 (misma tarde)
+El mismo método (`backtest/pit_sp400_600.py`) sobre las páginas de Wikipedia del S&P 400 y del S&P 600 da una reconstrucción menos
+precisa: entre 402 y 424 miembros en el 400 (real unos 400) y entre 602 y 617 en el 600 (real unos 600). El desvío, hasta
++24 en 2016, indica que esas tablas tienen bajas sin anotar, mucho más que la del S&P 500.
+Datos: de 702 tickers retirados de esos dos índices que no estaban ya comprobados, 699 tienen velas diarias en Alpaca; 2 no
+(BRKS, PLT) y 1 lo rechaza la API (UAA/UA, dos clases en un solo símbolo).
+Con las tres tablas el universo sin sesgo cubre grandes, medianas y pequeñas empresas de EE. UU. de los últimos diez años,
+con una fiabilidad de pertenencia que baja del 500 al 400 y al 600. Queda fuera lo que nunca estuvo en un índice de S&P.
