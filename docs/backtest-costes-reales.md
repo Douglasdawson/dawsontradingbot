@@ -51,3 +51,23 @@ más con ella. Ningún resultado de este documento justifica tocar `forward/` ni
 ## Limitaciones conocidas
 12 entradas de 3 sesiones; los 10 valores de esas sesiones son caros; el modelo en porcentaje supone que el coste crece con el
 precio, aunque parte de la horquilla es fija en céntimos; la salida se midió con las mismas 12 operaciones.
+
+## Resultados (calculados después de fijar todo lo anterior; `python3 backtest/costs_real.py DIR`)
+R medio neto por operación, 2016 a 2026, intervalo del 95 % por días. «Sin coste» no incluye ni la comisión; por eso H3 sale
++0,014 aquí y -0,006 en la columna de 0 c de la ronda 3, que sí la incluía.
+
+| Conjunto | Operaciones | Sin coste | Bajo | Central | Alto | Años positivos (central) |
+|---|---|---|---|---|---|---|
+| A, regla en vivo, 10 valores | 16.043 | +0,025 | -0,064 | **-0,142** (-0,168 a -0,117) | -0,299 | 0 de 11 |
+| H3, 250 valores | 32.920 | +0,014 | -0,074 | -0,141 (-0,166 a -0,117) | -0,277 | 0 de 11 |
+| H4, 250 valores | 32.920 | +0,013 | -0,075 | -0,143 (-0,162 a -0,124) | -0,278 | 0 de 11 |
+
+- Hasta en la banda baja (la mitad de lo medido) A sale negativa, con el límite superior del intervalo en -0,038. Se cumple la
+  lectura fijada de antemano: «la regla pierde con el coste medido».
+- Predicciones: A central -0,142, dentro de lo previsto (-0,08 a -0,16). H3 central -0,141, apenas fuera del rango previsto
+  (-0,12 a -0,14, por 0,001).
+- A con 2 céntimos (el supuesto de las rondas) daba -0,035; con el coste medido da -0,142, cuatro veces peor. Para H3 casi no
+  cambia (-0,122 a -0,141): la frase «27 céntimos frente a 2» solo es cierta para valores caros como los del bot, no para el
+  universo de la ronda 3, donde 27 céntimos serían otro orden de magnitud.
+- Orden de magnitud en dólares: con un riesgo de unos 35 $ por operación (estimado de las autopsias), -0,14 R son unos -5 $ por
+  operación.
